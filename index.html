@@ -1,0 +1,3819 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>EduRunner AR 3D: Lari Rintangan Pengetahuan</title>
+
+  <!-- Font Modern HTTPS (Kompatibel GitHub Pages) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@600;700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+
+  <!-- MediaPipe Pose Resmi via CDN HTTPS -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/pose.js" crossorigin="anonymous"></script>
+
+  <style>
+    :root {
+      --bg-dark: #060b18;
+      --panel-bg: rgba(11, 18, 36, 0.86);
+      --panel-border: rgba(56, 189, 248, 0.3);
+      --cyan: #22d3ee;
+      --emerald: #10b981;
+      --amber: #f59e0b;
+      --rose: #f43f5e;
+      --indigo: #6366f1;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg-dark);
+      color: var(--text-main);
+      font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+    }
+
+    /* Elemen video asli disembunyikan di luar layar agar browser tidak membekukan stream */
+    #webcamVideo {
+      position: absolute;
+      left: -10000px;
+      top: 0;
+      width: 640px;
+      height: 480px;
+      pointer-events: none;
+    }
+
+    /* Kanvas utama 3D 60 FPS */
+    #gameCanvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      display: block;
+      z-index: 1;
+    }
+
+    /* Lapisan HUD di atas kanvas */
+    .hud-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 10;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: clamp(10px, 1.8vw, 18px);
+    }
+
+    .hud-top {
+      display: grid;
+      grid-template-columns: auto 1fr auto;
+      gap: 12px;
+      align-items: start;
+    }
+
+    .hud-card {
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(12px);
+      border-radius: 16px;
+      padding: 10px 14px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48);
+      pointer-events: auto;
+    }
+
+    /* Panel Statistik Kiri Atas */
+    .stats-card {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 175px;
+    }
+
+    .stats-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+
+    .stat-label {
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      font-weight: 700;
+    }
+
+    .stat-value {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1.5rem;
+      font-weight: 900;
+      color: var(--cyan);
+      line-height: 1;
+    }
+
+    .hearts {
+      display: flex;
+      gap: 4px;
+      font-size: 1.15rem;
+    }
+
+    .heart-lost {
+      opacity: 0.2;
+      filter: grayscale(1);
+    }
+
+    .speed-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.75rem;
+      font-weight: 700;
+      color: #fde68a;
+      background: rgba(245, 158, 11, 0.18);
+      border: 1px solid rgba(245, 158, 11, 0.35);
+      border-radius: 999px;
+      padding: 3px 10px;
+      width: fit-content;
+    }
+
+    /* Papan Soal Tengah Atas */
+    .question-board {
+      max-width: 720px;
+      width: 100%;
+      justify-self: center;
+      text-align: center;
+      border-color: rgba(99, 102, 241, 0.55);
+      background: linear-gradient(180deg, rgba(16, 24, 54, 0.94), rgba(8, 14, 34, 0.9));
+      padding: 12px 18px;
+    }
+
+    .q-meta {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      margin-bottom: 5px;
+      flex-wrap: wrap;
+    }
+
+    .subject-pill {
+      font-size: 0.7rem;
+      font-weight: 800;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      padding: 3px 10px;
+      border-radius: 999px;
+      background: rgba(34, 211, 238, 0.18);
+      color: var(--cyan);
+      border: 1px solid rgba(34, 211, 238, 0.4);
+    }
+
+    .subject-pill.ipa {
+      background: rgba(16, 185, 129, 0.2);
+      color: #34d399;
+      border-color: rgba(16, 185, 129, 0.45);
+    }
+
+    .subject-pill.custom {
+      background: rgba(168, 85, 247, 0.22);
+      color: #d8b4fe;
+      border-color: rgba(168, 85, 247, 0.45);
+    }
+
+    .q-number {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+      font-weight: 600;
+    }
+
+    .q-text {
+      font-family: 'Outfit', sans-serif;
+      font-size: clamp(0.95rem, 1.85vw, 1.3rem);
+      font-weight: 700;
+      line-height: 1.3;
+      color: #ffffff;
+    }
+
+    /* Tombol Aksi Kanan Atas */
+    .controls-card {
+      display: flex;
+      gap: 6px;
+      padding: 7px;
+      align-items: center;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .icon-btn {
+      background: rgba(255, 255, 255, 0.08);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      color: var(--text-main);
+      border-radius: 10px;
+      padding: 7px 10px;
+      font-size: 0.78rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: all 0.2s ease;
+      font-family: inherit;
+      white-space: nowrap;
+    }
+
+    .icon-btn:hover {
+      background: rgba(34, 211, 238, 0.22);
+      border-color: var(--cyan);
+    }
+
+    /* Bar Bawah: Status Sensor + Mini Avatar 3 Jalur */
+    .hud-bottom {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      gap: 12px;
+    }
+
+    .feedback-toast {
+      background: rgba(15, 23, 42, 0.94);
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      border-radius: 14px;
+      padding: 10px 14px;
+      max-width: 400px;
+      font-size: 0.85rem;
+      line-height: 1.35;
+      opacity: 0;
+      transform: translateY(12px);
+      transition: all 0.25s ease;
+    }
+
+    .feedback-toast.show {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .feedback-toast.good {
+      border-color: var(--emerald);
+      color: #a7f3d0;
+    }
+
+    .feedback-toast.bad {
+      border-color: var(--rose);
+      color: #fecdd3;
+    }
+
+    /* Pojok Kanan Bawah: Indikator Status Gerakan & Mini-Avatar */
+    .motion-hud {
+      width: 224px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 11px 13px;
+    }
+
+    .motion-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .sensor-dot {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      color: var(--text-muted);
+    }
+
+    .dot-bulb {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #64748b;
+      box-shadow: 0 0 8px rgba(100, 116, 139, 0.6);
+    }
+
+    .dot-bulb.active {
+      background: var(--emerald);
+      box-shadow: 0 0 10px var(--emerald);
+    }
+
+    .motion-badge {
+      font-family: 'Outfit', sans-serif;
+      font-size: 0.92rem;
+      font-weight: 800;
+      letter-spacing: 0.05em;
+      text-align: center;
+      padding: 5px 10px;
+      border-radius: 10px;
+      background: rgba(148, 163, 184, 0.16);
+      color: #e2e8f0;
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      transition: all 0.15s ease;
+    }
+
+    .motion-badge.BERLARI {
+      background: rgba(16, 185, 129, 0.25);
+      color: #6ee7b7;
+      border-color: var(--emerald);
+    }
+
+    .motion-badge.LOMPAT {
+      background: rgba(34, 211, 238, 0.26);
+      color: #67e8f9;
+      border-color: var(--cyan);
+    }
+
+    .motion-badge.MENUNDUK {
+      background: rgba(245, 158, 11, 0.26);
+      color: #fcd34d;
+      border-color: var(--amber);
+    }
+
+    .motion-badge.DIAM {
+      background: rgba(244, 63, 94, 0.2);
+      color: #fda4af;
+      border-color: rgba(244, 63, 94, 0.5);
+    }
+
+    /* Mini-Avatar 3 Jalur */
+    .mini-track {
+      position: relative;
+      height: 54px;
+      border-radius: 10px;
+      background: linear-gradient(180deg, rgba(15, 23, 42, 0.95), rgba(30, 41, 59, 0.9));
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      overflow: hidden;
+    }
+
+    .mini-lane {
+      border-right: 1px dashed rgba(148, 163, 184, 0.24);
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      padding-bottom: 3px;
+      font-size: 0.62rem;
+      font-weight: 700;
+      color: rgba(148, 163, 184, 0.72);
+    }
+
+    .mini-lane:last-child {
+      border-right: none;
+    }
+
+    .mini-avatar {
+      position: absolute;
+      bottom: 14px;
+      left: 50%;
+      width: 28px;
+      height: 28px;
+      transform: translateX(-50%);
+      transition: left 0.14s ease-out, bottom 0.12s ease-out, transform 0.12s ease-out;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .mini-avatar svg {
+      width: 100%;
+      height: 100%;
+      filter: drop-shadow(0 0 6px rgba(34, 211, 238, 0.75));
+    }
+
+    .mini-avatar.jumping {
+      bottom: 24px;
+      transform: translateX(-50%) scale(1.12);
+    }
+
+    .mini-avatar.ducking {
+      bottom: 10px;
+      transform: translateX(-50%) scaleY(0.62) scaleX(1.2);
+    }
+
+    .pace-bar-wrap {
+      height: 6px;
+      width: 100%;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      overflow: hidden;
+    }
+
+    .pace-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--cyan), var(--emerald));
+      transition: width 0.12s linear;
+    }
+
+    /* Layar Overlay (Menu Awal, Bank Soal, Kalibrasi, Game Over) */
+    .screen-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 30;
+      background: radial-gradient(circle at top, rgba(18, 30, 68, 0.88), rgba(6, 11, 24, 0.95));
+      backdrop-filter: blur(12px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      overflow-y: auto;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    .modal-box {
+      width: 100%;
+      max-width: 600px;
+      max-height: 92vh;
+      overflow-y: auto;
+      background: rgba(13, 21, 42, 0.94);
+      border: 1px solid rgba(34, 211, 238, 0.36);
+      border-radius: 24px;
+      padding: clamp(18px, 3vw, 28px);
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.68);
+    }
+
+    .brand-tag {
+      display: inline-block;
+      font-size: 0.72rem;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--cyan);
+      background: rgba(34, 211, 238, 0.14);
+      border: 1px solid rgba(34, 211, 238, 0.32);
+      border-radius: 999px;
+      padding: 4px 12px;
+      margin-bottom: 8px;
+    }
+
+    .modal-title {
+      font-family: 'Outfit', sans-serif;
+      font-size: clamp(1.5rem, 3.4vw, 2.1rem);
+      font-weight: 900;
+      line-height: 1.15;
+      background: linear-gradient(90deg, #ffffff, #67e8f9, #34d399);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      margin-bottom: 8px;
+    }
+
+    .modal-desc {
+      font-size: 0.89rem;
+      color: var(--text-muted);
+      line-height: 1.5;
+      margin-bottom: 14px;
+    }
+
+    /* Banner Status Bank Soal di Menu Awal */
+    .bank-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      background: rgba(30, 41, 59, 0.65);
+      border: 1px solid rgba(99, 102, 241, 0.42);
+      border-radius: 14px;
+      padding: 10px 13px;
+      margin-bottom: 14px;
+    }
+
+    .bank-banner-info {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .bank-banner-title {
+      font-size: 0.82rem;
+      font-weight: 800;
+      color: #e0e7ff;
+    }
+
+    .bank-banner-sub {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    .form-grid {
+      display: grid;
+      grid-template-columns: 1.4fr 1fr;
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+
+    .input-group label {
+      display: block;
+      font-size: 0.76rem;
+      font-weight: 700;
+      color: #cbd5e1;
+      margin-bottom: 5px;
+    }
+
+    .input-group input, .input-group select {
+      width: 100%;
+      background: rgba(2, 6, 23, 0.78);
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      border-radius: 12px;
+      padding: 10px 12px;
+      color: #fff;
+      font-size: 0.92rem;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.2s;
+      user-select: text;
+    }
+
+    .input-group input:focus, .input-group select:focus {
+      border-color: var(--cyan);
+      box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.16);
+    }
+
+    .guide-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+
+    .guide-item {
+      background: rgba(30, 41, 59, 0.58);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 12px;
+      padding: 8px 11px;
+      font-size: 0.78rem;
+      line-height: 1.35;
+      color: #e2e8f0;
+    }
+
+    .guide-item strong {
+      color: var(--cyan);
+      display: block;
+      margin-bottom: 2px;
+    }
+
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .btn-primary {
+      flex: 1;
+      min-width: 175px;
+      background: linear-gradient(135deg, #06b6d4, #10b981);
+      color: #04131c;
+      border: none;
+      border-radius: 14px;
+      padding: 12px 16px;
+      font-family: 'Outfit', sans-serif;
+      font-size: 1rem;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 10px 24px rgba(16, 185, 129, 0.3);
+      transition: transform 0.15s ease, filter 0.15s ease;
+    }
+
+    .btn-primary:hover {
+      transform: translateY(-1px);
+      filter: brightness(1.06);
+    }
+
+    .btn-primary:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+      transform: none;
+    }
+
+    .btn-secondary {
+      background: rgba(255, 255, 255, 0.08);
+      color: #e2e8f0;
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 14px;
+      padding: 11px 15px;
+      font-family: 'Outfit', sans-serif;
+      font-size: 0.9rem;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn-secondary:hover {
+      background: rgba(255, 255, 255, 0.15);
+      border-color: rgba(34, 211, 238, 0.5);
+    }
+
+    .btn-small {
+      padding: 7px 11px;
+      font-size: 0.78rem;
+      border-radius: 10px;
+    }
+
+    .btn-danger {
+      background: rgba(244, 63, 94, 0.16);
+      border-color: rgba(244, 63, 94, 0.45);
+      color: #fecdd3;
+    }
+
+    .btn-danger:hover {
+      background: rgba(244, 63, 94, 0.28);
+    }
+
+    .status-note {
+      margin-top: 10px;
+      font-size: 0.79rem;
+      color: var(--text-muted);
+      text-align: center;
+      min-height: 1.2em;
+    }
+
+    .status-note.error {
+      color: #fda4af;
+    }
+
+    .status-note.success {
+      color: #6ee7b7;
+    }
+
+    /* Modal Kelola Bank Soal */
+    .bank-tabs {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .tab-btn {
+      background: rgba(30, 41, 59, 0.7);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      color: #cbd5e1;
+      padding: 10px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 0.84rem;
+      cursor: pointer;
+      font-family: inherit;
+      transition: all 0.18s;
+    }
+
+    .tab-btn.active {
+      background: rgba(34, 211, 238, 0.2);
+      border-color: var(--cyan);
+      color: #ffffff;
+    }
+
+    .bank-section {
+      background: rgba(2, 6, 23, 0.55);
+      border: 1px solid rgba(148, 163, 184, 0.24);
+      border-radius: 16px;
+      padding: 14px;
+      margin-bottom: 12px;
+    }
+
+    .dropzone {
+      border: 2px dashed rgba(34, 211, 238, 0.45);
+      border-radius: 14px;
+      padding: 18px 14px;
+      text-align: center;
+      cursor: pointer;
+      background: rgba(34, 211, 238, 0.06);
+      transition: all 0.2s ease;
+      margin-bottom: 10px;
+    }
+
+    .dropzone:hover, .dropzone.dragover {
+      background: rgba(34, 211, 238, 0.15);
+      border-color: #67e8f9;
+    }
+
+    .dropzone-title {
+      font-weight: 800;
+      font-size: 0.92rem;
+      color: #e0f2fe;
+      margin-bottom: 4px;
+    }
+
+    .dropzone-sub {
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
+
+    .merge-option {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: #e2e8f0;
+      margin: 10px 0;
+      cursor: pointer;
+    }
+
+    .merge-option input {
+      width: 16px;
+      height: 16px;
+      accent-color: var(--cyan);
+    }
+
+    .preview-list {
+      max-height: 155px;
+      overflow-y: auto;
+      background: rgba(2, 6, 23, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.2);
+      border-radius: 12px;
+      padding: 8px;
+      margin-bottom: 12px;
+    }
+
+    .preview-row {
+      padding: 7px 8px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+      font-size: 0.77rem;
+      line-height: 1.35;
+    }
+
+    .preview-row:last-child {
+      border-bottom: none;
+    }
+
+    .preview-badge {
+      display: inline-block;
+      font-size: 0.66rem;
+      font-weight: 800;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: rgba(34, 211, 238, 0.2);
+      color: #67e8f9;
+      margin-right: 6px;
+    }
+
+    .preview-ans {
+      color: #6ee7b7;
+      font-weight: 700;
+      display: block;
+      margin-top: 2px;
+    }
+
+    /* Overlay Kalibrasi 2 Detik */
+    .calibration-box {
+      background: rgba(6, 11, 24, 0.62);
+      backdrop-filter: blur(4px);
+    }
+
+    .calib-card {
+      max-width: 440px;
+      text-align: center;
+    }
+
+    .calib-ring {
+      width: 110px;
+      height: 110px;
+      margin: 14px auto;
+      border-radius: 50%;
+      border: 6px solid rgba(34, 211, 238, 0.25);
+      border-top-color: var(--cyan);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-family: 'Outfit', sans-serif;
+      font-size: 2.2rem;
+      font-weight: 900;
+      color: #ffffff;
+      animation: spinBorder 1s linear infinite;
+    }
+
+    .calib-ring span {
+      animation: counterSpin 1s linear infinite;
+    }
+
+    @keyframes spinBorder { to { transform: rotate(360deg); } }
+    @keyframes counterSpin { to { transform: rotate(-360deg); } }
+
+    .calib-progress {
+      height: 10px;
+      width: 100%;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 14px 0 8px;
+    }
+
+    .calib-progress-bar {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--cyan), var(--emerald));
+      transition: width 0.08s linear;
+    }
+
+    /* Layar Game Over & Leaderboard */
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+      margin: 14px 0 16px;
+    }
+
+    .summary-pill {
+      background: rgba(30, 41, 59, 0.72);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 14px;
+      padding: 10px;
+      text-align: center;
+    }
+
+    .summary-pill .lbl {
+      font-size: 0.7rem;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      font-weight: 700;
+    }
+
+    .summary-pill .val {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1.48rem;
+      font-weight: 900;
+      color: #fff;
+      margin-top: 2px;
+    }
+
+    .lb-wrap {
+      background: rgba(2, 6, 23, 0.65);
+      border: 1px solid rgba(148, 163, 184, 0.25);
+      border-radius: 16px;
+      padding: 12px 14px;
+      margin-bottom: 16px;
+    }
+
+    .lb-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .lb-head h3 {
+      font-family: 'Outfit', sans-serif;
+      font-size: 1rem;
+      color: #fde68a;
+    }
+
+    .lb-status {
+      font-size: 0.74rem;
+      color: var(--text-muted);
+    }
+
+    .lb-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.85rem;
+    }
+
+    .lb-table th {
+      text-align: left;
+      color: var(--text-muted);
+      font-size: 0.7rem;
+      text-transform: uppercase;
+      padding: 6px 6px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+    }
+
+    .lb-table td {
+      padding: 8px 6px;
+      border-bottom: 1px solid rgba(148, 163, 184, 0.1);
+      color: #f1f5f9;
+    }
+
+    .lb-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .lb-table td.score-col, .lb-table th.score-col {
+      text-align: right;
+    }
+
+    .lb-table td.score-col {
+      font-family: 'Outfit', sans-serif;
+      font-weight: 800;
+      color: var(--cyan);
+    }
+
+    .lb-highlight {
+      background: rgba(34, 211, 238, 0.14);
+    }
+
+    @media (max-width: 780px) {
+      .hud-top {
+        grid-template-columns: 1fr auto;
+      }
+      .question-board {
+        grid-column: 1 / -1;
+        order: 3;
+      }
+      .stats-card {
+        min-width: 145px;
+      }
+      .form-grid, .guide-grid, .bank-tabs {
+        grid-template-columns: 1fr;
+      }
+      .motion-hud {
+        width: 188px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- Elemen Video Webcam Asli (Disembunyikan di luar layar agar tidak di-throttle browser) -->
+  <video id="webcamVideo" autoplay playsinline muted width="640" height="480"></video>
+
+  <!-- Kanvas Render Utama 3D 60 FPS -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- HUD Permainan -->
+  <div id="gameHud" class="hud-layer hidden">
+    <div class="hud-top">
+      <!-- Skor, Nyawa, Level Kecepatan -->
+      <div class="hud-card stats-card">
+        <div class="stats-row">
+          <div>
+            <div class="stat-label">Skor</div>
+            <div id="hudScore" class="stat-value">0</div>
+          </div>
+          <div>
+            <div class="stat-label">Nyawa</div>
+            <div id="hudHearts" class="hearts" aria-label="Sisa nyawa"></div>
+          </div>
+        </div>
+        <div id="hudSpeedBadge" class="speed-badge">⚡ Kecepatan Lv. 1</div>
+      </div>
+
+      <!-- Papan Soal Atas -->
+      <div class="hud-card question-board">
+        <div class="q-meta">
+          <span id="hudSubject" class="subject-pill">PJOK</span>
+          <span id="hudQNumber" class="q-number">Soal #1</span>
+        </div>
+        <div id="hudQuestion" class="q-text">Memuat soal...</div>
+      </div>
+
+      <!-- Kontrol Cepat -->
+      <div class="hud-card controls-card">
+        <button id="btnArBlend" class="icon-btn" title="Ubah transparansi latar AR kamera">🎥 AR: 55%</button>
+        <button id="btnRecalibrate" class="icon-btn" title="Kalibrasi ulang tinggi bahu">🎯 Kalibrasi</button>
+        <button id="btnFullscreenHud" class="icon-btn" title="Layar Penuh">⛶ Layar Penuh</button>
+      </div>
+    </div>
+
+    <div class="hud-bottom">
+      <!-- Notifikasi Pembahasan Singkat -->
+      <div id="feedbackToast" class="feedback-toast"></div>
+
+      <!-- Indikator Status Gerakan + Mini-Avatar 3 Jalur -->
+      <div class="hud-card motion-hud">
+        <div class="motion-header">
+          <span class="sensor-dot">
+            <span id="sensorBulb" class="dot-bulb"></span>
+            <span id="sensorModeLabel">Sensor Pose</span>
+          </span>
+          <span id="hudLaneText" style="font-size:0.72rem;font-weight:700;color:#67e8f9;">TENGAH</span>
+        </div>
+
+        <div id="hudMotionBadge" class="motion-badge DIAM">DIAM</div>
+
+        <div class="mini-track" aria-label="Posisi mini avatar di 3 jalur">
+          <div class="mini-lane">KIRI</div>
+          <div class="mini-lane">TENGAH</div>
+          <div class="mini-lane">KANAN</div>
+          <div id="miniAvatar" class="mini-avatar">
+            <svg viewBox="0 0 40 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <circle cx="20" cy="9" r="5" fill="#22d3ee" />
+              <path d="M12 22C12 17.5 15.5 15 20 15C24.5 15 28 17.5 28 22V28H23V37H17V28H12V22Z" fill="#10b981" />
+              <path d="M10 21L14 17M30 21L26 17" stroke="#67e8f9" stroke-width="3" stroke-linecap="round" />
+            </svg>
+          </div>
+        </div>
+
+        <div class="pace-bar-wrap" title="Intensitas lari di tempat">
+          <div id="paceBarFill" class="pace-bar-fill"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- LAYAR AWAL (INPUT IDENTITAS, KELOLA BANK SOAL & PANDUAN) -->
+  <div id="startScreen" class="screen-overlay">
+    <div class="modal-box">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+        <span class="brand-tag">PJOK &amp; IPA SMP • 3D AR Pose Game</span>
+        <button id="btnFullscreenStart" class="icon-btn" type="button">⛶ Layar Penuh</button>
+      </div>
+      <h1 class="modal-title">EduRunner AR: Lari Rintangan Pengetahuan</h1>
+      <p class="modal-desc">
+        Berlari di tempat dalam lintasan stadion 3D berbasis sensor kamera! Lewati batu rendah &amp; palang tinggi sambil memilih gerbang jawaban yang tepat.
+      </p>
+
+      <!-- Banner Bank Soal Aktif + Tombol Kustomisasi -->
+      <div class="bank-banner">
+        <div class="bank-banner-info">
+          <span id="activeBankTitle" class="bank-banner-title">📚 Bank Soal Aktif: 18 Soal (Bawaan PJOK &amp; IPA)</span>
+          <span id="activeBankSub" class="bank-banner-sub">Mendukung unggah CSV/JSON lokal, Google Sheets, atau gabungan.</span>
+        </div>
+        <button id="btnOpenBankModal" class="btn-secondary btn-small" type="button">⚙️ Kelola / Unggah Soal</button>
+      </div>
+
+      <div class="form-grid">
+        <div class="input-group">
+          <label for="inputNama">Nama Lengkap Siswa</label>
+          <input id="inputNama" type="text" placeholder="Contoh: Raka Pratama" maxlength="32" autocomplete="name" />
+        </div>
+        <div class="input-group">
+          <label for="inputKelas">Kelas</label>
+          <input id="inputKelas" type="text" placeholder="Contoh: 8A" maxlength="12" />
+        </div>
+      </div>
+
+      <div class="guide-grid">
+        <div class="guide-item">
+          <strong>🏃 Lari di Tempat / Diam</strong>
+          Lari di tempat agar karakter melaju kencang; diam untuk berhenti.
+        </div>
+        <div class="guide-item">
+          <strong>↔️ Geser Kiri / Tengah / Kanan</strong>
+          Geser tubuh ke kiri/kanan untuk memilih jalur gerbang A, B, atau C.
+        </div>
+        <div class="guide-item">
+          <strong>⬆️ Melompat (Batu Rendah)</strong>
+          Lompat ke atas saat mendekati batu 3D kuning-cokelat.
+        </div>
+        <div class="guide-item">
+          <strong>⬇️ Menunduk (Palang Tinggi)</strong>
+          Bungkukkan/jongkokkan bahu saat melewati palang merah-putih.
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnStartCamera" class="btn-primary" type="button">📷 Mulai dengan Kamera AR</button>
+        <button id="btnStartKeyboard" class="btn-secondary" type="button">⌨️ Mode Keyboard</button>
+      </div>
+      <div id="startStatus" class="status-note">Berdiri ±1,5–2 meter dari kamera dengan pencahayaan terang agar pelacakan maksimal.</div>
+    </div>
+  </div>
+
+  <!-- MODAL KELOLA BANK SOAL ADAPTIF (CSV/JSON LOKAL + GOOGLE SHEETS + GABUNGAN) -->
+  <div id="bankModal" class="screen-overlay hidden">
+    <div class="modal-box">
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+        <span class="brand-tag" style="margin-bottom:0;">Bank Soal Adaptif</span>
+        <button id="btnCloseBankModal" class="icon-btn" type="button">✕ Tutup</button>
+      </div>
+      <h2 class="modal-title" style="font-size:1.55rem;">Kelola &amp; Unggah Bank Soal</h2>
+      <p class="modal-desc" style="margin-bottom:12px;">
+        Tambahkan soal sendiri untuk mata pelajaran apa pun melalui unggahan file <strong>CSV/JSON lokal</strong>, <strong>Google Sheets otomatis</strong>, atau <strong>gabungkan keduanya</strong> dengan soal bawaan.
+      </p>
+
+      <div class="bank-tabs">
+        <button id="tabLocalBtn" class="tab-btn active" type="button">📁 Unggah CSV / JSON Lokal</button>
+        <button id="tabSheetsBtn" class="tab-btn" type="button">☁️ Tarik dari Google Sheets</button>
+      </div>
+
+      <!-- TAB 1: UNGGAH FILE LOKAL -->
+      <div id="panelLocal" class="bank-section">
+        <div id="fileDropzone" class="dropzone" tabindex="0" role="button" aria-label="Pilih atau seret file CSV atau JSON">
+          <div class="dropzone-title">Klik atau Seret File .CSV / .JSON ke Sini</div>
+          <div class="dropzone-sub">Kolom CSV: Mapel, Soal, OpsiA, OpsiB, OpsiC, Kunci (A/B/C), Pembahasan</div>
+          <input id="questionFileInput" type="file" accept=".csv,.json,text/csv,application/json" style="display:none;" />
+        </div>
+        <div class="btn-row" style="gap:8px;">
+          <button id="btnDownloadCsvTpl" class="btn-secondary btn-small" type="button">⬇ Template CSV (Excel)</button>
+          <button id="btnDownloadJsonTpl" class="btn-secondary btn-small" type="button">⬇ Template JSON</button>
+        </div>
+      </div>
+
+      <!-- TAB 2: TARIK OTOMATIS DARI GOOGLE SHEETS -->
+      <div id="panelSheets" class="bank-section hidden">
+        <div class="input-group" style="margin-bottom:10px;">
+          <label for="inputSheetsUrl">URL Google Apps Script (/exec) atau URL Publikasi CSV Google Sheets</label>
+          <input id="inputSheetsUrl" type="url" placeholder="Kosongkan untuk pakai SCRIPT_URL default, atau tempel URL CSV Sheets..." />
+        </div>
+        <label class="merge-option" style="margin-top:0;">
+          <input id="chkAutoSyncSheets" type="checkbox" />
+          <span>Tarik soal terbaru dari Google Sheets otomatis setiap kali aplikasi dibuka</span>
+        </label>
+        <div class="btn-row" style="gap:8px;">
+          <button id="btnFetchSheets" class="btn-primary btn-small" style="min-width:140px;" type="button">🔄 Tarik Soal Sekarang</button>
+        </div>
+      </div>
+
+      <!-- Opsi Mode Penggabungan -->
+      <label class="merge-option">
+        <input id="chkMergeDefault" type="checkbox" />
+        <span><strong>Mode Gabungan (Keduanya):</strong> Gabungkan soal kustom dengan 18 soal bawaan PJOK &amp; IPA</span>
+      </label>
+
+      <!-- Pratinjau Daftar Soal Aktif -->
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+        <span id="previewCountLabel" style="font-size:0.78rem; font-weight:700; color:#cbd5e1;">Pratinjau Soal Aktif (18 soal):</span>
+        <button id="btnResetBank" class="btn-secondary btn-small btn-danger" type="button">↺ Reset Bawaan</button>
+      </div>
+      <div id="questionPreviewList" class="preview-list"></div>
+
+      <div id="bankStatusMsg" class="status-note">Siap menerima file CSV/JSON atau tautan Google Sheets.</div>
+    </div>
+  </div>
+
+  <!-- LAYAR KALIBRASI 2 DETIK -->
+  <div id="calibrationScreen" class="screen-overlay calibration-box hidden">
+    <div class="modal-box calib-card">
+      <span class="brand-tag">Fase Kalibrasi Sensor</span>
+      <h2 class="modal-title" style="font-size:1.55rem;">Berdiri Tegak &amp; Netral</h2>
+      <p class="modal-desc" style="margin-bottom:8px;">
+        Hadapkan tubuh ke kamera di tengah layar selama <strong>2 detik</strong> untuk merekam tinggi bahu dasar (<em>baseline</em>).
+      </p>
+      <div class="calib-ring"><span id="calibTimerText">2.0</span></div>
+      <div class="calib-progress">
+        <div id="calibProgressBar" class="calib-progress-bar"></div>
+      </div>
+      <div id="calibStatusText" class="status-note">Mendeteksi bahu dan kerangka tubuh...</div>
+    </div>
+  </div>
+
+  <!-- LAYAR GAME OVER & LEADERBOARD TOP 5 -->
+  <div id="gameOverScreen" class="screen-overlay hidden">
+    <div class="modal-box">
+      <span class="brand-tag">Permainan Selesai • Single Player</span>
+      <h2 class="modal-title">Luar Biasa, <span id="goPlayerName">Pelari</span>!</h2>
+      <p class="modal-desc" style="margin-bottom:10px;">
+        Nyawa habis setelah 3 kesalahan atau tabrakan. Lihat peringkat terbaikmu di bawah ini!
+      </p>
+
+      <div class="summary-strip">
+        <div class="summary-pill">
+          <div class="lbl">Skor Akhir</div>
+          <div id="goFinalScore" class="val" style="color:var(--cyan);">0</div>
+        </div>
+        <div class="summary-pill">
+          <div class="lbl">Jawaban Benar</div>
+          <div id="goCorrectCount" class="val" style="color:var(--emerald);">0</div>
+        </div>
+        <div class="summary-pill">
+          <div class="lbl">Level Laju</div>
+          <div id="goMaxLevel" class="val" style="color:var(--amber);">1</div>
+        </div>
+      </div>
+
+      <div class="lb-wrap">
+        <div class="lb-head">
+          <h3>🏆 Leaderboard Top 5</h3>
+          <span id="lbSyncStatus" class="lb-status">Mengirim skor...</span>
+        </div>
+        <table class="lb-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Nama</th>
+              <th>Kelas</th>
+              <th class="score-col">Skor</th>
+            </tr>
+          </thead>
+          <tbody id="leaderboardBody"></tbody>
+        </table>
+      </div>
+
+      <div class="btn-row">
+        <button id="btnPlayAgain" class="btn-primary" type="button">🔄 Main Lagi</button>
+        <button id="btnBackMenu" class="btn-secondary" type="button">🏠 Ganti Pemain / Soal</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       1. KONFIGURASI UTAMA & ENDPOINT GOOGLE APPS SCRIPT
+       ========================================================================= */
+    const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbx-LhIu38qGfzW2Pv4E9Kx_6MVr0doyxkIdYhAp3OpBdlHHCgk53iQxQnNkLThU_OO-cQ/exec';
+
+    const GAME_CONFIG = {
+      MAX_LIVES: 3,
+      POINTS_CORRECT: 10,
+      POINTS_WRONG: -15,
+      SPEED_STEP_POINTS: 30,
+      CALIBRATION_DURATION_MS: 2000,
+
+      // Parameter Fisika & Proyeksi 3D (satuan meter dunia 3D)
+      LANE_WIDTH_M: 2.5,       // Lebar tiap jalur = 2.5 meter (total 7.5 meter)
+      PLAYER_Z: 5.4,           // Jarak pelari dari kamera (meter)
+      SPAWN_Z: 64.0,           // Jarak kemunculan objek di cakrawala (meter)
+      FOG_START_Z: 36.0,       // Awal efek kabut perspektif
+      BASE_SPEED_MPS: 17.5,    // Kecepatan lari Level 1 (meter/detik)
+      SPEED_INC_MPS: 3.2,      // Tambahan kecepatan tiap kelipatan 30 poin
+      WAVE_GAP_M: 27.5,        // Jarak antar gelombang rintangan/gerbang
+
+      LOCAL_STORAGE_LB_KEY: 'edurunner_ar_top5_v1',
+      LOCAL_STORAGE_BANK_KEY: 'edurunner_ar_custom_bank_v2',
+      GAME_MODE: 'Single Player'
+    };
+
+    /* =========================================================================
+       2. BANK SOAL BAWAAN PJOK & IPA SMP
+       ========================================================================= */
+    const DEFAULT_QUESTION_BANK = [
+      {
+        subject: 'IPA',
+        question: 'Sendi yang memungkinkan gerakan ke segala arah, seperti pada bahu dan panggul, disebut sendi...',
+        options: ['Engsel', 'Peluru', 'Putar'],
+        correctIndex: 1,
+        explanation: 'Sendi peluru pada bahu dan panggul memungkinkan gerakan bebas ke segala arah.'
+      },
+      {
+        subject: 'PJOK',
+        question: 'Pemanasan (warming up) sebelum olahraga bertujuan utama untuk...',
+        options: ['Mencegah cedera', 'Membuat cepat lelah', 'Menurunkan detak'],
+        correctIndex: 0,
+        explanation: 'Pemanasan meningkatkan suhu otot dan aliran darah sehingga mengurangi risiko cedera.'
+      },
+      {
+        subject: 'IPA',
+        question: 'Otot yang bekerja di bawah kesadaran kita dan melekat pada rangka tulang adalah...',
+        options: ['Otot polos', 'Otot jantung', 'Otot lurik'],
+        correctIndex: 2,
+        explanation: 'Otot lurik (otot rangka) bekerja secara sadar untuk menggerakkan tulang.'
+      },
+      {
+        subject: 'PJOK',
+        question: 'Zat gizi utama yang berfungsi sebagai sumber energi terbesar saat berlari adalah...',
+        options: ['Karbohidrat', 'Vitamin C', 'Mineral zat besi'],
+        correctIndex: 0,
+        explanation: 'Karbohidrat dipecah menjadi glukosa sebagai bahan bakar utama aktivitas fisik.'
+      },
+      {
+        subject: 'IPA',
+        question: 'Kelainan tulang belakang yang melengkung terlalu ke samping seperti huruf S disebut...',
+        options: ['Kifosis', 'Lordosis', 'Skoliosis'],
+        correctIndex: 2,
+        explanation: 'Skoliosis adalah kelainan tulang belakang yang membengkok ke arah samping.'
+      },
+      {
+        subject: 'PJOK',
+        question: 'Durasi tidur malam ideal bagi remaja usia SMP agar pertumbuhan dan fokus optimal adalah...',
+        options: ['4 - 5 jam', '8 - 10 jam', '13 - 15 jam'],
+        correctIndex: 1,
+        explanation: 'Remaja SMP membutuhkan 8–10 jam tidur per malam untuk pemulihan tubuh dan otak.'
+      },
+      {
+        subject: 'IPA',
+        question: 'Sendi yang hanya bergerak satu arah seperti pintu, contohnya pada siku dan lutut, adalah...',
+        options: ['Sendi engsel', 'Sendi pelana', 'Sendi geser'],
+        correctIndex: 0,
+        explanation: 'Sendi engsel pada siku dan lutut hanya memungkinkan gerakan menekuk dan meluruskan.'
+      },
+      {
+        subject: 'PJOK',
+        question: 'Latihan lari jarak menengah atau jogging secara rutin terutama melatih daya tahan...',
+        options: ['Otot jari', 'Jantung & paru', 'Indra penciuman'],
+        correctIndex: 1,
+        explanation: 'Latihan aerobik seperti jogging meningkatkan kapasitas kardiorespirasi (jantung dan paru).'
+      },
+      {
+        subject: 'IPA',
+        question: 'Kekurangan vitamin D dan kalsium sejak dini dapat menyebabkan tulang rapuh yang disebut...',
+        options: ['Rakhitis', 'Asma', 'Anemia'],
+        correctIndex: 0,
+        explanation: 'Rakhitis terjadi akibat defisiensi vitamin D/kalsium sehingga tulang menjadi lunak atau melengkung.'
+      },
+      {
+        subject: 'PJOK',
+        question: 'Kebiasaan duduk membungkuk terlalu lama saat bermain gawai dapat memicu gangguan...',
+        options: ['Kifosis', 'Tifus', 'Miopi tulang'],
+        correctIndex: 0,
+        explanation: 'Duduk membungkuk terus-menerus membuat tulang punggung atas melengkung ke belakang (kifosis).'
+      },
+      {
+        subject: 'IPA',
+        question: 'Jaringan ikat kuat yang menghubungkan otot dengan tulang disebut...',
+        options: ['Ligamen', 'Tendon', 'Kartilago'],
+        correctIndex: 1,
+        explanation: 'Tendon menghubungkan otot ke tulang, sedangkan ligamen menghubungkan tulang ke tulang.'
+      },
+      {
+        subject: 'PJOK',
+        question: 'Setelah berolahraga berat, gerakan pendinginan (cooling down) berfungsi untuk...',
+        options: ['Menormalkan nadi', 'Menambah cedera', 'Menghentikan keringat'],
+        correctIndex: 0,
+        explanation: 'Pendinginan membantu detak jantung dan aliran darah kembali normal secara bertahap.'
+      },
+      {
+        subject: 'IPA',
+        question: 'Tulang rusuk dan tulang dada manusia berfungsi utama untuk melindungi organ...',
+        options: ['Otak besar', 'Jantung & paru', 'Ginjal bawah'],
+        correctIndex: 1,
+        explanation: 'Rongga dada yang dibentuk tulang rusuk melindungi organ vital jantung dan paru-paru.'
+      },
+      {
+        subject: 'PJOK',
+        question: 'Dalam konsep "Isi Piringku", setengah piring makan sehat sebaiknya diisi oleh...',
+        options: ['Gula & garam', 'Sayur & buah', 'Gorengan saja'],
+        correctIndex: 1,
+        explanation: 'Pedoman gizi seimbang menganjurkan 50% piring terdiri dari sayur dan buah.'
+      },
+      {
+        subject: 'IPA',
+        question: 'Gerakan meluruskan lengan bawah terjadi karena otot bisep berelaksasi dan otot trisep...',
+        options: ['Berkontraksi', 'Ikut relaksasi', 'Menghilang'],
+        correctIndex: 0,
+        explanation: 'Bisep dan trisep bekerja secara antagonis (berlawanan) saat menekuk dan meluruskan lengan.'
+      },
+      {
+        subject: 'PJOK',
+        question: 'Minum air putih yang cukup sebelum dan sesudah olahraga mencegah terjadinya...',
+        options: ['Dehidrasi', 'Hipertensi', 'Alergi dingin'],
+        correctIndex: 0,
+        explanation: 'Cairan tubuh yang hilang lewat keringat harus diganti agar terhindar dari dehidrasi.'
+      },
+      {
+        subject: 'IPA',
+        question: 'Tulang pipa (tulang panjang) yang menjadi penopang utama saat kita melompat adalah...',
+        options: ['Tulang tengkorak', 'Tulang paha', 'Tulang telinga'],
+        correctIndex: 1,
+        explanation: 'Tulang paha (femur) adalah tulang pipa terkuat dan terpanjang yang menopang tubuh.'
+      },
+      {
+        subject: 'PJOK',
+        question: 'Komponen kebugaran jasmani untuk mengubah arah lari dengan cepat tanpa kehilangan keseimbangan adalah...',
+        options: ['Kelincahan', 'Kelelahan', 'Ketahanan napas'],
+        correctIndex: 0,
+        explanation: 'Kelincahan (agility) adalah kemampuan tubuh mengubah arah dan posisi dengan cepat dan tepat.'
+      }
+    ];
+
+    /* =========================================================================
+       3. AUDIO SYNTHESIZER (WEB AUDIO API - TANPA FILE MP3 EKSTERNAL)
+       ========================================================================= */
+    const AudioEngine = (() => {
+      let ctx = null;
+
+      function ensureContext() {
+        if (!ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) ctx = new AudioCtx();
+        }
+        if (ctx && ctx.state === 'suspended') {
+          ctx.resume().catch(() => {});
+        }
+      }
+
+      function playTone(freq, type, duration, volume = 0.14, endFreq = null, delay = 0) {
+        ensureContext();
+        if (!ctx) return;
+        const now = ctx.currentTime + delay;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (endFreq !== null) {
+          osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + duration);
+        }
+        gain.gain.setValueAtTime(volume, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration);
+      }
+
+      return {
+        click() { playTone(540, 'triangle', 0.07, 0.12, 760); },
+        calibrateDone() {
+          playTone(523.25, 'triangle', 0.12, 0.14, null, 0);
+          playTone(659.25, 'triangle', 0.12, 0.14, null, 0.09);
+          playTone(783.99, 'triangle', 0.2, 0.16, null, 0.18);
+        },
+        correct() {
+          playTone(587.33, 'sine', 0.11, 0.16, null, 0);
+          playTone(880, 'triangle', 0.18, 0.16, null, 0.09);
+          playTone(1174.66, 'sine', 0.24, 0.12, null, 0.18);
+        },
+        wrong() {
+          playTone(220, 'sawtooth', 0.16, 0.14, 130, 0);
+          playTone(150, 'sawtooth', 0.24, 0.15, 85, 0.14);
+        },
+        hit() {
+          playTone(140, 'square', 0.12, 0.18, 55, 0);
+          playTone(95, 'sawtooth', 0.2, 0.16, 42, 0.05);
+        },
+        dodge() {
+          playTone(420, 'sine', 0.09, 0.11, 700, 0);
+        },
+        gameOver() {
+          playTone(392, 'sawtooth', 0.18, 0.13, null, 0);
+          playTone(349.23, 'sawtooth', 0.18, 0.13, null, 0.18);
+          playTone(311.13, 'sawtooth', 0.22, 0.13, null, 0.36);
+          playTone(261.63, 'triangle', 0.45, 0.16, 180, 0.56);
+        }
+      };
+    })();
+
+    /* =========================================================================
+       4. REFERENSI DOM & STATE GLOBAL
+       ========================================================================= */
+    const videoEl = document.getElementById('webcamVideo');
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const startScreen = document.getElementById('startScreen');
+    const bankModal = document.getElementById('bankModal');
+    const calibrationScreen = document.getElementById('calibrationScreen');
+    const gameOverScreen = document.getElementById('gameOverScreen');
+    const gameHud = document.getElementById('gameHud');
+
+    const inputNama = document.getElementById('inputNama');
+    const inputKelas = document.getElementById('inputKelas');
+    const startStatus = document.getElementById('startStatus');
+
+    const activeBankTitle = document.getElementById('activeBankTitle');
+    const activeBankSub = document.getElementById('activeBankSub');
+    const tabLocalBtn = document.getElementById('tabLocalBtn');
+    const tabSheetsBtn = document.getElementById('tabSheetsBtn');
+    const panelLocal = document.getElementById('panelLocal');
+    const panelSheets = document.getElementById('panelSheets');
+    const fileDropzone = document.getElementById('fileDropzone');
+    const questionFileInput = document.getElementById('questionFileInput');
+    const inputSheetsUrl = document.getElementById('inputSheetsUrl');
+    const chkAutoSyncSheets = document.getElementById('chkAutoSyncSheets');
+    const chkMergeDefault = document.getElementById('chkMergeDefault');
+    const previewCountLabel = document.getElementById('previewCountLabel');
+    const questionPreviewList = document.getElementById('questionPreviewList');
+    const bankStatusMsg = document.getElementById('bankStatusMsg');
+
+    const hudScore = document.getElementById('hudScore');
+    const hudHearts = document.getElementById('hudHearts');
+    const hudSpeedBadge = document.getElementById('hudSpeedBadge');
+    const hudSubject = document.getElementById('hudSubject');
+    const hudQNumber = document.getElementById('hudQNumber');
+    const hudQuestion = document.getElementById('hudQuestion');
+    const hudMotionBadge = document.getElementById('hudMotionBadge');
+    const hudLaneText = document.getElementById('hudLaneText');
+    const sensorBulb = document.getElementById('sensorBulb');
+    const sensorModeLabel = document.getElementById('sensorModeLabel');
+    const miniAvatar = document.getElementById('miniAvatar');
+    const paceBarFill = document.getElementById('paceBarFill');
+    const feedbackToast = document.getElementById('feedbackToast');
+    const btnArBlend = document.getElementById('btnArBlend');
+
+    const calibTimerText = document.getElementById('calibTimerText');
+    const calibProgressBar = document.getElementById('calibProgressBar');
+    const calibStatusText = document.getElementById('calibStatusText');
+
+    const goPlayerName = document.getElementById('goPlayerName');
+    const goFinalScore = document.getElementById('goFinalScore');
+    const goCorrectCount = document.getElementById('goCorrectCount');
+    const goMaxLevel = document.getElementById('goMaxLevel');
+    const lbSyncStatus = document.getElementById('lbSyncStatus');
+    const leaderboardBody = document.getElementById('leaderboardBody');
+
+    // State Bank Soal Adaptif
+    const bankState = {
+      customQuestions: [],
+      sourceLabel: 'Bawaan PJOK & IPA',
+      mergeWithDefault: false,
+      sheetsUrl: '',
+      autoSyncSheets: false
+    };
+
+    // State Global Game 3D
+    const state = {
+      phase: 'MENU',        // MENU | CALIBRATING | PLAYING | GAMEOVER
+      controlMode: 'CAMERA', // CAMERA | KEYBOARD
+      arBlendIndex: 0,       // 0: AR 55%, 1: AR Jelas 85%, 2: Stadion 3D Penuh
+      playerName: 'Siswa',
+      playerClass: '-',
+      score: 0,
+      lives: GAME_CONFIG.MAX_LIVES,
+      correctCount: 0,
+      speedLevel: 1,
+      maxSpeedLevel: 1,
+      questionsAnswered: 0,
+
+      // Posisi & Fisika 3D Pelari
+      lane: 1,
+      visualLaneX: 1,        // 0..2 interpolasi halus
+      jumpY: 0,              // Ketinggian lompatan dalam meter (0..1.45)
+      duckFactor: 0,         // 0..1 animasi transisi menunduk halus
+      posture: 'DIAM',       // BERLARI | DIAM | LOMPAT | MENUNDUK
+      isRunning: false,
+      runIntensity: 0,
+      currentSpeed: 0,       // meter/detik
+      idleTimer: 0,
+      worldDistance: 0,      // total jarak tempuh (meter) untuk tekstur 3D bergerak
+      runnerAnimPhase: 0,
+      dustTimer: 0,
+
+      // Bank Soal & Entitas Lintasan 3D
+      questionDeck: [],
+      activeQuestion: null,
+      entities: [],          // { type: 'rock'|'bar'|'gate', z, lanes, question, resolved, seed }
+      waveStep: 0,
+      distanceSinceSpawn: 0,
+
+      // Efek Visual 3D
+      particles: [],
+      floatingTexts: [],
+      shakeTimer: 0,
+      toastTimer: 0
+    };
+
+    // State Sensor Pose (MediaPipe)
+    const poseState = {
+      poseInstance: null,
+      stream: null,
+      isCameraReady: false,
+      isInferring: false,
+      lastLandmarks: null,
+      detected: false,
+
+      calibStartTime: 0,
+      calibSamplesY: [],
+      calibSamplesWidth: [],
+      baselineY: 0.48,
+      baseShoulderWidth: 0.22,
+      calibrated: false,
+
+      motionHistory: [],
+      lastRunTriggerTime: 0,
+      smoothedCenterX: 0.5,
+      smoothedShoulderY: 0.48
+    };
+
+    const keysPressed = { up: false, down: false, run: false };
+
+    /* =========================================================================
+       5. SISTEM BANK SOAL ADAPTIF (CSV / JSON LOKAL + GOOGLE SHEETS + GABUNGAN)
+       ========================================================================= */
+    function getActiveQuestionBank() {
+      if (bankState.customQuestions.length === 0) {
+        return DEFAULT_QUESTION_BANK.slice();
+      }
+      if (bankState.mergeWithDefault) {
+        return DEFAULT_QUESTION_BANK.concat(bankState.customQuestions);
+      }
+      return bankState.customQuestions.slice();
+    }
+
+    function saveBankState() {
+      try {
+        localStorage.setItem(GAME_CONFIG.LOCAL_STORAGE_BANK_KEY, JSON.stringify(bankState));
+      } catch (e) {}
+    }
+
+    function loadBankState() {
+      try {
+        const raw = localStorage.getItem(GAME_CONFIG.LOCAL_STORAGE_BANK_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed.customQuestions)) {
+            bankState.customQuestions = parsed.customQuestions;
+          }
+          bankState.sourceLabel = parsed.sourceLabel || 'Bawaan PJOK & IPA';
+          bankState.mergeWithDefault = Boolean(parsed.mergeWithDefault);
+          bankState.sheetsUrl = parsed.sheetsUrl || '';
+          bankState.autoSyncSheets = Boolean(parsed.autoSyncSheets);
+        }
+      } catch (e) {}
+
+      inputSheetsUrl.value = bankState.sheetsUrl;
+      chkAutoSyncSheets.checked = bankState.autoSyncSheets;
+      chkMergeDefault.checked = bankState.mergeWithDefault;
+      refreshBankUI();
+    }
+
+    function refreshBankUI() {
+      const activeList = getActiveQuestionBank();
+      const total = activeList.length;
+
+      let sourceDesc = 'Bawaan PJOK & IPA';
+      if (bankState.customQuestions.length > 0) {
+        sourceDesc = bankState.mergeWithDefault
+          ? `Gabungan: Bawaan + ${bankState.sourceLabel}`
+          : bankState.sourceLabel;
+      }
+
+      activeBankTitle.textContent = `📚 Bank Soal Aktif: ${total} Soal (${sourceDesc})`;
+      activeBankSub.textContent = bankState.customQuestions.length > 0
+        ? `Tersimpan otomatis di perangkat (${bankState.customQuestions.length} soal kustom).`
+        : 'Mendukung unggah CSV/JSON lokal, Google Sheets, atau gabungan.';
+
+      previewCountLabel.textContent = `Pratinjau Soal Aktif (${total} soal):`;
+      renderQuestionPreview(activeList);
+    }
+
+    // Render pratinjau soal aman anti-XSS (hanya textContent)
+    function renderQuestionPreview(list) {
+      questionPreviewList.innerHTML = '';
+      const labels = ['A', 'B', 'C'];
+      list.slice(0, 40).forEach((q, idx) => {
+        const row = document.createElement('div');
+        row.className = 'preview-row';
+
+        const badge = document.createElement('span');
+        badge.className = 'preview-badge';
+        badge.textContent = `${idx + 1}. ${q.subject || 'UMUM'}`;
+
+        const qText = document.createElement('span');
+        qText.textContent = q.question;
+
+        const ansText = document.createElement('span');
+        ansText.className = 'preview-ans';
+        const correctLbl = labels[q.correctIndex] || 'A';
+        const correctOpt = (q.options && q.options[q.correctIndex]) ? q.options[q.correctIndex] : '-';
+        ansText.textContent = `Kunci: ${correctLbl}. ${correctOpt}`;
+
+        row.appendChild(badge);
+        row.appendChild(qText);
+        row.appendChild(ansText);
+        questionPreviewList.appendChild(row);
+      });
+
+      if (list.length > 40) {
+        const more = document.createElement('div');
+        more.className = 'preview-row';
+        more.style.color = '#94a3b8';
+        more.textContent = `...dan ${list.length - 40} soal lainnya siap dimainkan.`;
+        questionPreviewList.appendChild(more);
+      }
+    }
+
+    function setBankStatus(msg, type = '') {
+      bankStatusMsg.textContent = msg;
+      bankStatusMsg.className = 'status-note' + (type ? ` ${type}` : '');
+    }
+
+    // Normalisasi satu objek soal dari CSV atau JSON
+    function normalizeQuestionItem(raw) {
+      if (!raw || typeof raw !== 'object') return null;
+
+      // Pencarian key fleksibel (Bahasa Indonesia & Inggris, huruf besar/kecil)
+      const map = {};
+      Object.keys(raw).forEach((k) => {
+        const cleanKey = k.trim().toLowerCase().replace(/[^a-z0-9]/g, '');
+        map[cleanKey] = raw[k];
+      });
+
+      const subject = String(map.mapel || map.matapelajaran || map.subject || map.topik || map.kategori || 'UMUM').trim().substring(0, 20) || 'UMUM';
+      const question = String(map.soal || map.pertanyaan || map.question || '').trim();
+      if (!question) return null;
+
+      let options = [];
+      if (Array.isArray(raw.options) && raw.options.length >= 3) {
+        options = raw.options.slice(0, 3).map((o) => String(o || '').trim());
+      } else {
+        const optA = String(map.opsia || map.pilihana || map.a || map.optiona || '').trim();
+        const optB = String(map.opsib || map.pilihanb || map.b || map.optionb || '').trim();
+        const optC = String(map.opsic || map.pilihanc || map.c || map.optionc || '').trim();
+        options = [optA, optB, optC];
+      }
+
+      if (options.some((o) => !o)) return null;
+
+      // Parsing kunci jawaban (A/B/C, 0/1/2, 1/2/3, atau teks jawaban langsung)
+      let correctIndex = -1;
+      const rawKey = (raw.correctIndex !== undefined && raw.correctIndex !== null && raw.correctIndex !== '')
+        ? raw.correctIndex
+        : (map.kunci ?? map.jawaban ?? map.answer ?? map.correctindex ?? map.correct ?? '');
+
+      if (typeof rawKey === 'number') {
+        correctIndex = rawKey >= 0 && rawKey <= 2 ? rawKey : (rawKey >= 1 && rawKey <= 3 ? rawKey - 1 : 0);
+      } else {
+        const keyStr = String(rawKey).trim().toUpperCase();
+        if (keyStr === 'A' || keyStr === '0') correctIndex = 0;
+        else if (keyStr === 'B' || keyStr === '1') correctIndex = 1;
+        else if (keyStr === 'C' || keyStr === '2') correctIndex = 2;
+        else if (keyStr === '3') correctIndex = 2;
+        else {
+          // Cocokkan langsung dengan isi teks opsi
+          const idxByText = options.findIndex((o) => o.toUpperCase() === keyStr);
+          correctIndex = idxByText >= 0 ? idxByText : 0;
+        }
+      }
+
+      const explanation = String(map.pembahasan || map.penjelasan || map.explanation || 'Terus tingkatkan ketelitianmu!').trim();
+
+      return {
+        subject,
+        question,
+        options,
+        correctIndex,
+        explanation,
+        isCustom: true
+      };
+    }
+
+    // Parser CSV RFC-4180 (mendukung delimiter ',' maupun ';' dari Excel Indonesia + kutip ganda)
+    function parseCSVQuestions(csvText) {
+      const cleanText = csvText.replace(/^\uFEFF/, '').trim();
+      if (!cleanText) return [];
+
+      // Deteksi pemisah kolom di baris header
+      const firstLine = cleanText.split(/\r?\n/)[0] || '';
+      const semiCount = (firstLine.match(/;/g) || []).length;
+      const commaCount = (firstLine.match(/,/g) || []).length;
+      const delimiter = semiCount > commaCount ? ';' : ',';
+
+      const rows = [];
+      let currentRow = [];
+      let currentCell = '';
+      let inQuotes = false;
+
+      for (let i = 0; i < cleanText.length; i++) {
+        const ch = cleanText[i];
+        const next = cleanText[i + 1];
+
+        if (inQuotes) {
+          if (ch === '"' && next === '"') {
+            currentCell += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = false;
+          } else {
+            currentCell += ch;
+          }
+        } else {
+          if (ch === '"') {
+            inQuotes = true;
+          } else if (ch === delimiter) {
+            currentRow.push(currentCell);
+            currentCell = '';
+          } else if (ch === '\r' && next === '\n') {
+            currentRow.push(currentCell);
+            rows.push(currentRow);
+            currentRow = [];
+            currentCell = '';
+            i++;
+          } else if (ch === '\n' || ch === '\r') {
+            currentRow.push(currentCell);
+            rows.push(currentRow);
+            currentRow = [];
+            currentCell = '';
+          } else {
+            currentCell += ch;
+          }
+        }
+      }
+      if (currentCell.length > 0 || currentRow.length > 0) {
+        currentRow.push(currentCell);
+        rows.push(currentRow);
+      }
+
+      if (rows.length < 2) return [];
+      const headers = rows[0].map((h) => h.trim());
+      const validQuestions = [];
+
+      for (let r = 1; r < rows.length; r++) {
+        const cols = rows[r];
+        if (!cols || cols.every((c) => !String(c).trim())) continue;
+        const obj = {};
+        headers.forEach((h, idx) => {
+          obj[h] = cols[idx] !== undefined ? cols[idx] : '';
+        });
+        const norm = normalizeQuestionItem(obj);
+        if (norm) validQuestions.push(norm);
+      }
+
+      return validQuestions;
+    }
+
+    function parseJSONQuestions(jsonText) {
+      const parsed = JSON.parse(jsonText);
+      const arr = Array.isArray(parsed)
+        ? parsed
+        : (Array.isArray(parsed.questions) ? parsed.questions : (Array.isArray(parsed.soal) ? parsed.soal : []));
+      return arr.map(normalizeQuestionItem).filter(Boolean);
+    }
+
+    function handleUploadedQuestionFile(file) {
+      if (!file) return;
+      const ext = file.name.toLowerCase();
+      const reader = new FileReader();
+
+      reader.onload = (ev) => {
+        try {
+          const text = String(ev.target.result || '');
+          let loaded = [];
+          if (ext.endsWith('.json')) {
+            loaded = parseJSONQuestions(text);
+          } else {
+            loaded = parseCSVQuestions(text);
+          }
+
+          if (loaded.length === 0) {
+            setBankStatus('Tidak ada soal valid yang ditemukan. Pastikan format sesuai template (3 opsi jawaban A, B, C).', 'error');
+            return;
+          }
+
+          bankState.customQuestions = loaded;
+          bankState.sourceLabel = `File: ${file.name.substring(0, 24)}`;
+          saveBankState();
+          refreshBankUI();
+          AudioEngine.correct();
+          setBankStatus(`Berhasil memuat ${loaded.length} soal dari "${file.name}"!`, 'success');
+        } catch (err) {
+          setBankStatus(`Gagal membaca file: ${err.message}`, 'error');
+        }
+      };
+
+      reader.onerror = () => setBankStatus('Gagal membaca file dari perangkat.', 'error');
+      reader.readAsText(file, 'UTF-8');
+    }
+
+    async function fetchQuestionsFromGoogleSheets(silent = false) {
+      const customUrl = inputSheetsUrl.value.trim();
+      const targetUrl = customUrl || SCRIPT_URL;
+
+      if (!targetUrl || targetUrl.includes('GANTI_DENGAN_URL_WEB_APP_ANDA')) {
+        if (!silent) {
+          setBankStatus('Tempel URL CSV Google Sheets atau atur konstanta SCRIPT_URL terlebih dahulu.', 'error');
+        }
+        return false;
+      }
+
+      if (!navigator.onLine) {
+        if (!silent) setBankStatus('Perangkat sedang offline. Menggunakan bank soal tersimpan lokal.', 'error');
+        return false;
+      }
+
+      if (!silent) setBankStatus('Mengambil bank soal dari Google Sheets...', '');
+
+      try {
+        // Deteksi apakah URL langsung ke CSV Google Sheets atau Web App Apps Script
+        const isDirectCsv = targetUrl.includes('output=csv') || targetUrl.includes('format=csv');
+        const fetchUrl = isDirectCsv
+          ? targetUrl
+          : `${targetUrl}${targetUrl.includes('?') ? '&' : '?'}action=questions`;
+
+        const resp = await fetch(fetchUrl, { method: 'GET' });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+
+        const rawText = await resp.text();
+        let loaded = [];
+
+        if (isDirectCsv || !rawText.trim().startsWith('{') && !rawText.trim().startsWith('[')) {
+          loaded = parseCSVQuestions(rawText);
+        } else {
+          loaded = parseJSONQuestions(rawText);
+        }
+
+        if (loaded.length === 0) {
+          if (!silent) setBankStatus('Tab "Soal" di Google Sheets masih kosong atau format kolom belum sesuai.', 'error');
+          return false;
+        }
+
+        bankState.customQuestions = loaded;
+        bankState.sheetsUrl = customUrl;
+        bankState.sourceLabel = 'Google Sheets';
+        saveBankState();
+        refreshBankUI();
+        if (!silent) {
+          AudioEngine.correct();
+          setBankStatus(`Berhasil menarik ${loaded.length} soal terbaru dari Google Sheets!`, 'success');
+        }
+        return true;
+      } catch (err) {
+        if (!silent) {
+          setBankStatus(`Gagal mengambil dari Google Sheets (${err.message}). Pastikan akses publik / Anyone aktif.`, 'error');
+        }
+        return false;
+      }
+    }
+
+    function triggerDownloadFile(filename, content, mimeType) {
+      const blob = new Blob([content], { type: mimeType });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }
+
+    function downloadCsvTemplate() {
+      const csvSample = [
+        'Mapel,Soal,OpsiA,OpsiB,OpsiC,Kunci,Pembahasan',
+        'PJOK,"Pemanasan sebelum berolahraga bertujuan utama untuk...",Mencegah cedera,Membuat cepat lelah,Menurunkan suhu otot,A,"Pemanasan meningkatkan kelenturan otot dan aliran darah."',
+        'IPA,"Sendi yang bergerak ke segala arah pada bahu disebut sendi...",Engsel,Peluru,Putar,B,"Sendi peluru menghubungkan tulang lengan atas dan bahu."',
+        'Matematika,"Hasil dari 12 x 8 - 16 adalah...",60,70,80,C,"12 x 8 = 96, lalu 96 - 16 = 80."'
+      ].join('\n');
+      // Tambahkan UTF-8 BOM agar Excel membuka karakter Indonesia dengan rapi
+      triggerDownloadFile('Template_Soal_EduRunner_AR.csv', '\uFEFF' + csvSample, 'text/csv;charset=utf-8;');
+      setBankStatus('Template CSV berhasil diunduh! Edit di Excel/Google Sheets lalu unggah kembali.', 'success');
+    }
+
+    function downloadJsonTemplate() {
+      const jsonSample = [
+        {
+          subject: 'PJOK',
+          question: 'Durasi tidur ideal remaja usia SMP per malam adalah...',
+          options: ['4-5 jam', '8-10 jam', '13-14 jam'],
+          correctIndex: 1,
+          explanation: 'Tidur 8-10 jam membantu pemulihan otot dan konsentrasi belajar.'
+        },
+        {
+          subject: 'IPA',
+          question: 'Jaringan ikat yang menghubungkan otot ke tulang disebut...',
+          options: ['Ligamen', 'Tendon', 'Kartilago'],
+          correctIndex: 1,
+          explanation: 'Tendon menambatkan otot pada tulang.'
+        }
+      ];
+      triggerDownloadFile('Template_Soal_EduRunner_AR.json', JSON.stringify(jsonSample, null, 2), 'application/json;charset=utf-8;');
+      setBankStatus('Template JSON berhasil diunduh!', 'success');
+    }
+
+    /* =========================================================================
+       6. MANAJEMEN UKURAN KANVAS, KAMERA 3D & FULLSCREEN API
+       ========================================================================= */
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight;
+
+    function resizeCanvas() {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      viewW = window.innerWidth;
+      viewH = window.innerHeight;
+      canvas.width = Math.floor(viewW * dpr);
+      canvas.height = Math.floor(viewH * dpr);
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    window.addEventListener('resize', resizeCanvas);
+    resizeCanvas();
+
+    // Mesin Proyeksi 3D Perspekif Nyata (World X, Y, Z -> Screen X, Y, Scale)
+    function getCamera3D() {
+      const horizonY = viewH * 0.28;
+      const trackHalfWidthM = (GAME_CONFIG.LANE_WIDTH_M * 3) * 0.5; // 3.75 meter
+      const focal = Math.min((viewW * 0.44 * GAME_CONFIG.PLAYER_Z) / trackHalfWidthM, viewH * 0.86);
+      const targetPlayerGroundY = viewH * 0.87;
+      const scaleAtPlayer = focal / GAME_CONFIG.PLAYER_Z;
+      const camY = (targetPlayerGroundY - horizonY) / Math.max(1, scaleAtPlayer);
+      return { horizonY, focal, camY, centerX: viewW * 0.5, trackHalfWidthM };
+    }
+
+    function project3D(wx, wy, wz) {
+      const cam = getCamera3D();
+      const safeZ = Math.max(0.6, wz);
+      const scale = cam.focal / safeZ;
+      return {
+        x: cam.centerX + wx * scale,
+        y: cam.horizonY + (cam.camY - wy) * scale,
+        scale
+      };
+    }
+
+    function laneToWorldX(laneFloat) {
+      return (laneFloat - 1) * GAME_CONFIG.LANE_WIDTH_M;
+    }
+
+    function toggleFullscreen() {
+      AudioEngine.click();
+      if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+      } else {
+        document.exitFullscreen().catch(() => {});
+      }
+    }
+
+    document.getElementById('btnFullscreenStart').addEventListener('click', toggleFullscreen);
+    document.getElementById('btnFullscreenHud').addEventListener('click', toggleFullscreen);
+
+    const AR_BLEND_MODES = [
+      { label: '🎥 AR: 55%', overlayAlphaTop: 0.62, overlayAlphaBot: 0.72, showCam: true },
+      { label: '🎥 AR: Jelas', overlayAlphaTop: 0.28, overlayAlphaBot: 0.38, showCam: true },
+      { label: '🏟️ Stadion 3D', overlayAlphaTop: 1.0, overlayAlphaBot: 1.0, showCam: false }
+    ];
+
+    btnArBlend.addEventListener('click', () => {
+      AudioEngine.click();
+      state.arBlendIndex = (state.arBlendIndex + 1) % AR_BLEND_MODES.length;
+      btnArBlend.textContent = AR_BLEND_MODES[state.arBlendIndex].label;
+    });
+
+    /* =========================================================================
+       7. INISIALISASI KAMERA & MEDIAPIPE POSE (TERPISAH DARI RENDER LOOP 60 FPS)
+       ========================================================================= */
+    async function initCameraAndPose() {
+      if (poseState.isCameraReady && poseState.poseInstance) return true;
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        throw new Error('Browser tidak mendukung akses kamera (getUserMedia).');
+      }
+      if (typeof Pose === 'undefined') {
+        throw new Error('Pustaka MediaPipe Pose gagal dimuat. Periksa koneksi internet HTTPS.');
+      }
+
+      startStatus.textContent = 'Meminta izin kamera dan memuat model MediaPipe Pose...';
+      startStatus.classList.remove('error');
+
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'user', width: { ideal: 640 }, height: { ideal: 480 } },
+        audio: false
+      });
+
+      poseState.stream = stream;
+      videoEl.srcObject = stream;
+      await new Promise((resolve) => {
+        videoEl.onloadedmetadata = () => {
+          videoEl.play().then(resolve).catch(resolve);
+        };
+      });
+
+      const pose = new Pose({
+        locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/pose@0.5.1675469404/${file}`
+      });
+
+      pose.setOptions({
+        modelComplexity: 1,
+        smoothLandmarks: true,
+        enableSegmentation: false,
+        minDetectionConfidence: 0.5,
+        minTrackingConfidence: 0.5
+      });
+
+      pose.onResults(handlePoseResults);
+      poseState.poseInstance = pose;
+      poseState.isCameraReady = true;
+
+      startPoseInferenceLoop();
+      return true;
+    }
+
+    function startPoseInferenceLoop() {
+      async function processFrame() {
+        if (poseState.isCameraReady && poseState.poseInstance && videoEl.readyState >= 2 && !poseState.isInferring) {
+          poseState.isInferring = true;
+          try {
+            await poseState.poseInstance.send({ image: videoEl });
+          } catch (err) {
+            // Abaikan error frame sesaat
+          } finally {
+            poseState.isInferring = false;
+          }
+        }
+        setTimeout(processFrame, 32);
+      }
+      processFrame();
+    }
+
+    /* =========================================================================
+       8. PEMROSESAN GESTUR TUBUH (KALIBRASI, LARI, LOMPAT, NUNDUK, GESER)
+       ========================================================================= */
+    function handlePoseResults(results) {
+      const lm = results.poseLandmarks;
+      if (!lm || !lm[11] || !lm[12]) {
+        poseState.detected = false;
+        poseState.lastLandmarks = null;
+        return;
+      }
+
+      const leftShoulder = lm[11];
+      const rightShoulder = lm[12];
+      if ((leftShoulder.visibility || 0) <= 0.4 || (rightShoulder.visibility || 0) <= 0.4) {
+        poseState.detected = false;
+        poseState.lastLandmarks = lm;
+        return;
+      }
+
+      poseState.detected = true;
+      poseState.lastLandmarks = lm;
+
+      const rawCenterX = (leftShoulder.x + rightShoulder.x) / 2;
+      const mirroredX = 1 - rawCenterX;
+      const shoulderY = (leftShoulder.y + rightShoulder.y) / 2;
+      const shoulderWidth = Math.hypot(leftShoulder.x - rightShoulder.x, leftShoulder.y - rightShoulder.y);
+      const shoulderTilt = Math.abs(leftShoulder.y - rightShoulder.y);
+
+      const hasHips = lm[23] && lm[24] && (lm[23].visibility || 0) > 0.4 && (lm[24].visibility || 0) > 0.4;
+      const hipY = hasHips ? (lm[23].y + lm[24].y) / 2 : shoulderY;
+
+      poseState.smoothedCenterX = poseState.smoothedCenterX * 0.55 + mirroredX * 0.45;
+      poseState.smoothedShoulderY = poseState.smoothedShoulderY * 0.45 + shoulderY * 0.55;
+
+      const now = performance.now();
+
+      if (state.phase === 'CALIBRATING') {
+        poseState.calibSamplesY.push(shoulderY);
+        poseState.calibSamplesWidth.push(shoulderWidth);
+        return;
+      }
+
+      if (state.phase !== 'PLAYING' || state.controlMode !== 'CAMERA') return;
+
+      // Geser 3 Jalur
+      const cx = poseState.smoothedCenterX;
+      if (cx < 0.39) state.lane = 0;
+      else if (cx > 0.61) state.lane = 2;
+      else state.lane = 1;
+
+      // Lompat & Menunduk berbasis baselineY kalibrasi
+      const scaleRef = Math.min(0.42, Math.max(0.13, poseState.baseShoulderWidth));
+      const jumpThreshold = Math.max(0.042, scaleRef * 0.25);
+      const duckThreshold = Math.max(0.055, scaleRef * 0.33);
+      const deltaFromBaseline = poseState.smoothedShoulderY - poseState.baselineY;
+
+      let postureNow = 'DIAM';
+      if (deltaFromBaseline < -jumpThreshold) postureNow = 'LOMPAT';
+      else if (deltaFromBaseline > duckThreshold) postureNow = 'MENUNDUK';
+
+      // Lari di Tempat vs Diam (osilasi vertikal bahu & pinggul)
+      poseState.motionHistory.push({ t: now, y: shoulderY, hipY, tilt: shoulderTilt });
+      while (poseState.motionHistory.length > 0 && now - poseState.motionHistory[0].t > 480) {
+        poseState.motionHistory.shift();
+      }
+
+      let verticalTravel = 0;
+      let hipTravel = 0;
+      let tiltVariance = 0;
+      for (let i = 1; i < poseState.motionHistory.length; i++) {
+        verticalTravel += Math.abs(poseState.motionHistory[i].y - poseState.motionHistory[i - 1].y);
+        hipTravel += Math.abs(poseState.motionHistory[i].hipY - poseState.motionHistory[i - 1].hipY);
+        tiltVariance += Math.abs(poseState.motionHistory[i].tilt - poseState.motionHistory[i - 1].tilt);
+      }
+
+      const activityMetric = verticalTravel * 1.15 + hipTravel * 0.65 + tiltVariance * 0.9;
+      const runThreshold = Math.max(0.048, scaleRef * 0.24);
+
+      if (activityMetric > runThreshold) {
+        poseState.lastRunTriggerTime = now;
+        state.runIntensity = Math.min(1, activityMetric / (runThreshold * 2.2));
+      } else {
+        state.runIntensity = Math.max(0, state.runIntensity - 0.08);
+      }
+
+      const runningActive = (now - poseState.lastRunTriggerTime) < 650;
+      state.isRunning = runningActive;
+
+      if (postureNow === 'LOMPAT' || postureNow === 'MENUNDUK') {
+        state.posture = postureNow;
+        if (runningActive) poseState.lastRunTriggerTime = now;
+      } else {
+        state.posture = runningActive ? 'BERLARI' : 'DIAM';
+      }
+    }
+
+    /* =========================================================================
+       9. KONTROL KEYBOARD CADANGAN
+       ========================================================================= */
+    window.addEventListener('keydown', (e) => {
+      if (state.phase !== 'PLAYING' || state.controlMode !== 'KEYBOARD') return;
+      if (e.code === 'ArrowLeft' || e.code === 'KeyA') state.lane = Math.max(0, state.lane - 1);
+      else if (e.code === 'ArrowRight' || e.code === 'KeyD') state.lane = Math.min(2, state.lane + 1);
+      else if (e.code === 'ArrowUp' || e.code === 'Space') { e.preventDefault(); keysPressed.up = true; }
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS') { e.preventDefault(); keysPressed.down = true; }
+      else if (e.code === 'KeyW' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') keysPressed.run = true;
+    });
+
+    window.addEventListener('keyup', (e) => {
+      if (e.code === 'ArrowUp' || e.code === 'Space') keysPressed.up = false;
+      else if (e.code === 'ArrowDown' || e.code === 'KeyS') keysPressed.down = false;
+      else if (e.code === 'KeyW' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') keysPressed.run = false;
+    });
+
+    function updateKeyboardControl() {
+      if (state.controlMode !== 'KEYBOARD') return;
+      state.isRunning = keysPressed.run;
+      state.runIntensity = keysPressed.run ? 0.92 : 0;
+      if (keysPressed.up) state.posture = 'LOMPAT';
+      else if (keysPressed.down) state.posture = 'MENUNDUK';
+      else state.posture = keysPressed.run ? 'BERLARI' : 'DIAM';
+    }
+
+    /* =========================================================================
+       10. ALUR PERMAINAN, KALIBRASI & LOGIKA RINTANGAN 3D
+       ========================================================================= */
+    function shuffleArray(arr) {
+      const copy = arr.slice();
+      for (let i = copy.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [copy[i], copy[j]] = [copy[j], copy[i]];
+      }
+      return copy;
+    }
+
+    function nextQuestion() {
+      if (state.questionDeck.length === 0) {
+        state.questionDeck = shuffleArray(getActiveQuestionBank());
+      }
+      state.activeQuestion = state.questionDeck.pop();
+      state.questionsAnswered++;
+      updateQuestionHUD();
+    }
+
+    function updateQuestionHUD() {
+      const q = state.activeQuestion;
+      if (!q) return;
+      hudSubject.textContent = q.subject || 'UMUM';
+      const subjUp = String(q.subject || '').toUpperCase();
+      hudSubject.className = 'subject-pill' + (subjUp === 'IPA' ? ' ipa' : (q.isCustom ? ' custom' : ''));
+      hudQNumber.textContent = `Soal #${state.questionsAnswered}`;
+      hudQuestion.textContent = q.question;
+    }
+
+    function updateStatsHUD() {
+      hudScore.textContent = String(state.score);
+      hudSpeedBadge.textContent = `⚡ Kecepatan Lv. ${state.speedLevel}`;
+
+      hudHearts.innerHTML = '';
+      for (let i = 0; i < GAME_CONFIG.MAX_LIVES; i++) {
+        const span = document.createElement('span');
+        span.textContent = '❤️';
+        if (i >= state.lives) span.className = 'heart-lost';
+        hudHearts.appendChild(span);
+      }
+    }
+
+    function showToast(message, isGood) {
+      feedbackToast.textContent = message;
+      feedbackToast.className = `feedback-toast show ${isGood ? 'good' : 'bad'}`;
+      state.toastTimer = 3.4;
+    }
+
+    function startCalibration() {
+      state.phase = 'CALIBRATING';
+      poseState.calibStartTime = performance.now();
+      poseState.calibSamplesY = [];
+      poseState.calibSamplesWidth = [];
+      poseState.calibrated = false;
+
+      startScreen.classList.add('hidden');
+      bankModal.classList.add('hidden');
+      gameOverScreen.classList.add('hidden');
+      gameHud.classList.add('hidden');
+      calibrationScreen.classList.remove('hidden');
+      calibProgressBar.style.width = '0%';
+      calibTimerText.textContent = '2.0';
+      calibStatusText.textContent = 'Berdiri tegak menghadap kamera...';
+    }
+
+    function beginGameplay() {
+      state.phase = 'PLAYING';
+      state.score = 0;
+      state.lives = GAME_CONFIG.MAX_LIVES;
+      state.correctCount = 0;
+      state.speedLevel = 1;
+      state.maxSpeedLevel = 1;
+      state.questionsAnswered = 0;
+      state.lane = 1;
+      state.visualLaneX = 1;
+      state.jumpY = 0;
+      state.duckFactor = 0;
+      state.posture = 'DIAM';
+      state.isRunning = false;
+      state.runIntensity = 0;
+      state.currentSpeed = 0;
+      state.idleTimer = 0;
+      state.worldDistance = 0;
+      state.entities = [];
+      state.particles = [];
+      state.floatingTexts = [];
+      state.waveStep = 0;
+      state.distanceSinceSpawn = GAME_CONFIG.WAVE_GAP_M * 0.65;
+      state.questionDeck = shuffleArray(getActiveQuestionBank());
+
+      nextQuestion();
+      updateStatsHUD();
+
+      startScreen.classList.add('hidden');
+      bankModal.classList.add('hidden');
+      calibrationScreen.classList.add('hidden');
+      gameOverScreen.classList.add('hidden');
+      gameHud.classList.remove('hidden');
+
+      if (state.controlMode === 'KEYBOARD') {
+        sensorModeLabel.textContent = 'Mode Keyboard';
+        sensorBulb.classList.add('active');
+        showToast('Tahan W / Shift untuk berlari, Panah Kiri/Kanan geser jalur, Spasi lompat, Bawah nunduk.', true);
+      } else {
+        sensorModeLabel.textContent = 'Sensor Pose AR';
+        showToast('Kalibrasi selesai! Lari di tempat sekarang untuk melaju di lintasan 3D!', true);
+      }
+    }
+
+    function spawnNextWave() {
+      if (state.waveStep < 2) {
+        const isBar = (state.waveStep === 0) ? (Math.random() < 0.5) : (Math.random() < 0.55);
+        const fullWidth = Math.random() < 0.65;
+        let occupiedLanes = [0, 1, 2];
+        if (!fullWidth) {
+          const freeLane = Math.floor(Math.random() * 3);
+          occupiedLanes = [0, 1, 2].filter((l) => l !== freeLane);
+        }
+        state.entities.push({
+          type: isBar ? 'bar' : 'rock',
+          z: GAME_CONFIG.SPAWN_Z,
+          lanes: occupiedLanes,
+          resolved: false,
+          seed: Math.random()
+        });
+        state.waveStep++;
+      } else {
+        state.entities.push({
+          type: 'gate',
+          z: GAME_CONFIG.SPAWN_Z,
+          lanes: [0, 1, 2],
+          question: state.activeQuestion,
+          resolved: false
+        });
+        state.waveStep = 0;
+      }
+    }
+
+    function addScoreDelta(delta, labelText, color) {
+      state.score = Math.max(0, state.score + delta);
+      const newLevel = 1 + Math.floor(state.score / GAME_CONFIG.SPEED_STEP_POINTS);
+      if (newLevel > state.speedLevel) {
+        state.speedLevel = newLevel;
+        state.maxSpeedLevel = Math.max(state.maxSpeedLevel, newLevel);
+        spawnFloatingText(viewW / 2, viewH * 0.42, `⚡ KECEPATAN LV. ${newLevel}!`, '#fde047', 1.32);
+      }
+      updateStatsHUD();
+
+      const pScreen = project3D(laneToWorldX(state.visualLaneX), 2.2, GAME_CONFIG.PLAYER_Z);
+      spawnFloatingText(pScreen.x, pScreen.y - 18, labelText, color, 1.25);
+    }
+
+    function loseLife(reasonText) {
+      state.lives = Math.max(0, state.lives - 1);
+      state.shakeTimer = 0.36;
+      updateStatsHUD();
+      showToast(reasonText, false);
+      if (state.lives <= 0) triggerGameOver();
+    }
+
+    function triggerGameOver() {
+      state.phase = 'GAMEOVER';
+      AudioEngine.gameOver();
+      gameHud.classList.add('hidden');
+      gameOverScreen.classList.remove('hidden');
+
+      goPlayerName.textContent = state.playerName;
+      goFinalScore.textContent = String(state.score);
+      goCorrectCount.textContent = String(state.correctCount);
+      goMaxLevel.textContent = String(state.maxSpeedLevel);
+
+      submitScoreAndLoadLeaderboard();
+    }
+
+    /* =========================================================================
+       11. PARTIKEL 3D & TEKS POIN MELAYANG
+       ========================================================================= */
+    function spawnExplosion(x, y, color, count = 26) {
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.5;
+        const speed = 90 + Math.random() * 270;
+        state.particles.push({
+          x, y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 80,
+          size: 3 + Math.random() * 6,
+          color,
+          life: 0.5 + Math.random() * 0.38,
+          maxLife: 0.88,
+          isDust: false
+        });
+      }
+    }
+
+    function spawnFootstepDust(x, y) {
+      for (let i = 0; i < 3; i++) {
+        state.particles.push({
+          x: x + (Math.random() - 0.5) * 26,
+          y: y + (Math.random() - 0.5) * 6,
+          vx: (Math.random() - 0.5) * 45,
+          vy: -18 - Math.random() * 28,
+          size: 4 + Math.random() * 5,
+          color: 'rgba(226, 232, 240, 0.55)',
+          life: 0.32,
+          maxLife: 0.32,
+          isDust: true
+        });
+      }
+    }
+
+    function spawnFloatingText(x, y, text, color, scale = 1) {
+      state.floatingTexts.push({
+        x, y, text, color, scale,
+        vy: -98,
+        life: 1.15,
+        maxLife: 1.15
+      });
+    }
+
+    /* =========================================================================
+       12. UPDATE SIMULASI FISIKA (DELTA TIME dt)
+       ========================================================================= */
+    function updateSimulation(dt) {
+      // Animasi lintasan lambat di latar menu agar terlihat hidup 3D
+      if (state.phase === 'MENU') {
+        state.worldDistance += dt * 7.5;
+        return;
+      }
+
+      // Fase Kalibrasi 2 detik
+      if (state.phase === 'CALIBRATING') {
+        const elapsed = performance.now() - poseState.calibStartTime;
+        const progress = Math.min(1, elapsed / GAME_CONFIG.CALIBRATION_DURATION_MS);
+        const remaining = Math.max(0, (GAME_CONFIG.CALIBRATION_DURATION_MS - elapsed) / 1000);
+
+        calibProgressBar.style.width = `${Math.round(progress * 100)}%`;
+        calibTimerText.textContent = remaining.toFixed(1);
+
+        if (poseState.detected) {
+          calibStatusText.textContent = `Tubuh terdeteksi! Merekam tinggi bahu (${poseState.calibSamplesY.length} sampel)...`;
+        } else {
+          calibStatusText.textContent = 'Posisikan bahu terlihat jelas di dalam kamera...';
+          if (poseState.calibSamplesY.length < 3 && elapsed > 600) {
+            poseState.calibStartTime = performance.now() - 400;
+          }
+        }
+
+        if (elapsed >= GAME_CONFIG.CALIBRATION_DURATION_MS) {
+          if (poseState.calibSamplesY.length > 0) {
+            const sumY = poseState.calibSamplesY.reduce((a, b) => a + b, 0);
+            const sumW = poseState.calibSamplesWidth.reduce((a, b) => a + b, 0);
+            poseState.baselineY = sumY / poseState.calibSamplesY.length;
+            poseState.baseShoulderWidth = sumW / poseState.calibSamplesWidth.length;
+            poseState.calibrated = true;
+          }
+          AudioEngine.calibrateDone();
+          beginGameplay();
+        }
+        return;
+      }
+
+      if (state.phase !== 'PLAYING') return;
+
+      updateKeyboardControl();
+      updateMotionHUD();
+
+      // Interpolasi halus posisi lateral, lompatan 3D, dan merunduk 3D
+      state.visualLaneX += (state.lane - state.visualLaneX) * Math.min(1, dt * 13);
+      const targetJumpY = state.posture === 'LOMPAT' ? 1.35 : 0;
+      const targetDuck = state.posture === 'MENUNDUK' ? 1 : 0;
+      state.jumpY += (targetJumpY - state.jumpY) * Math.min(1, dt * 16);
+      state.duckFactor += (targetDuck - state.duckFactor) * Math.min(1, dt * 16);
+
+      // Dinamika kecepatan maju berdasarkan lari di tempat vs diam
+      const levelMaxSpeed = GAME_CONFIG.BASE_SPEED_MPS + (state.speedLevel - 1) * GAME_CONFIG.SPEED_INC_MPS;
+      const isMoving = state.isRunning || state.posture === 'LOMPAT' || state.posture === 'MENUNDUK';
+      const targetSpeed = isMoving
+        ? levelMaxSpeed * (0.72 + 0.34 * Math.max(0.4, state.runIntensity))
+        : 0;
+
+      const accel = targetSpeed > state.currentSpeed ? 4.8 : 3.4;
+      state.currentSpeed += (targetSpeed - state.currentSpeed) * Math.min(1, dt * accel);
+      if (state.currentSpeed < 0.25) state.currentSpeed = 0;
+
+      if (state.currentSpeed > 0.3) {
+        state.idleTimer = 0;
+        const stepDist = state.currentSpeed * dt;
+        state.worldDistance += stepDist;
+        state.distanceSinceSpawn += stepDist;
+        state.runnerAnimPhase += dt * (7.5 + state.currentSpeed * 0.42);
+
+        // Partikel debu langkah kaki saat berlari di tanah
+        state.dustTimer += dt;
+        if (state.jumpY < 0.15 && state.dustTimer > 0.14) {
+          state.dustTimer = 0;
+          const footP = project3D(laneToWorldX(state.visualLaneX), 0.05, GAME_CONFIG.PLAYER_Z);
+          spawnFootstepDust(footP.x, footP.y);
+        }
+      } else {
+        state.idleTimer += dt;
+      }
+
+      if (state.distanceSinceSpawn >= GAME_CONFIG.WAVE_GAP_M) {
+        state.distanceSinceSpawn = 0;
+        spawnNextWave();
+      }
+
+      // Gerakkan entitas 3D mendekati kamera (z mengecil)
+      for (let i = state.entities.length - 1; i >= 0; i--) {
+        const ent = state.entities[i];
+        ent.z -= state.currentSpeed * dt;
+
+        if (!ent.resolved && ent.z <= GAME_CONFIG.PLAYER_Z + 0.65) {
+          ent.resolved = true;
+          resolveEntityCollision(ent);
+        }
+
+        if (ent.z < 1.1) {
+          state.entities.splice(i, 1);
+        }
+      }
+
+      // Update partikel & teks melayang
+      for (let i = state.particles.length - 1; i >= 0; i--) {
+        const p = state.particles[i];
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        if (!p.isDust) p.vy += 450 * dt;
+        p.life -= dt;
+        if (p.life <= 0) state.particles.splice(i, 1);
+      }
+
+      for (let i = state.floatingTexts.length - 1; i >= 0; i--) {
+        const ft = state.floatingTexts[i];
+        ft.y += ft.vy * dt;
+        ft.life -= dt;
+        if (ft.life <= 0) state.floatingTexts.splice(i, 1);
+      }
+
+      if (state.shakeTimer > 0) state.shakeTimer = Math.max(0, state.shakeTimer - dt);
+      if (state.toastTimer > 0) {
+        state.toastTimer -= dt;
+        if (state.toastTimer <= 0) feedbackToast.classList.remove('show');
+      }
+    }
+
+    function resolveEntityCollision(ent) {
+      const pScreen = project3D(laneToWorldX(state.visualLaneX), 1.0 + state.jumpY, GAME_CONFIG.PLAYER_Z);
+
+      if (ent.type === 'rock') {
+        if (ent.lanes.includes(state.lane)) {
+          if (state.posture === 'LOMPAT' || state.jumpY > 0.55) {
+            AudioEngine.dodge();
+            spawnExplosion(pScreen.x, pScreen.y, '#34d399', 16);
+            spawnFloatingText(pScreen.x, pScreen.y - 44, 'LOMPAT OK!', '#6ee7b7', 1.05);
+          } else {
+            AudioEngine.hit();
+            spawnExplosion(pScreen.x, pScreen.y, '#f43f5e', 30);
+            addScoreDelta(GAME_CONFIG.POINTS_WRONG, `${GAME_CONFIG.POINTS_WRONG} TABRAK!`, '#fb7185');
+            loseLife('Menabrak batu rendah! Melompatlah ke atas untuk melewatinya.');
+          }
+        }
+      } else if (ent.type === 'bar') {
+        if (ent.lanes.includes(state.lane)) {
+          if (state.posture === 'MENUNDUK' || state.duckFactor > 0.45) {
+            AudioEngine.dodge();
+            spawnExplosion(pScreen.x, pScreen.y - 25, '#fbbf24', 16);
+            spawnFloatingText(pScreen.x, pScreen.y - 44, 'NUNDUK OK!', '#fde047', 1.05);
+          } else {
+            AudioEngine.hit();
+            spawnExplosion(pScreen.x, pScreen.y - 25, '#f43f5e', 30);
+            addScoreDelta(GAME_CONFIG.POINTS_WRONG, `${GAME_CONFIG.POINTS_WRONG} TABRAK!`, '#fb7185');
+            loseLife('Terbentur palang tinggi! Menunduklah saat melewati palang merah.');
+          }
+        }
+      } else if (ent.type === 'gate' && ent.question) {
+        const q = ent.question;
+        if (state.lane === q.correctIndex) {
+          state.correctCount++;
+          AudioEngine.correct();
+          spawnExplosion(pScreen.x, pScreen.y - 30, '#10b981', 36);
+          addScoreDelta(GAME_CONFIG.POINTS_CORRECT, `+${GAME_CONFIG.POINTS_CORRECT} BENAR!`, '#34d399');
+          showToast(`Benar! ${q.explanation}`, true);
+        } else {
+          AudioEngine.wrong();
+          spawnExplosion(pScreen.x, pScreen.y - 30, '#f43f5e', 32);
+          addScoreDelta(GAME_CONFIG.POINTS_WRONG, `${GAME_CONFIG.POINTS_WRONG} SALAH!`, '#fb7185');
+          loseLife(`Kurang tepat! Jawaban benar: "${q.options[q.correctIndex]}". ${q.explanation}`);
+        }
+        if (state.lives > 0) nextQuestion();
+      }
+    }
+
+    function updateMotionHUD() {
+      const laneNames = ['KIRI', 'TENGAH', 'KANAN'];
+      hudLaneText.textContent = laneNames[state.lane];
+      hudMotionBadge.textContent = state.posture;
+      hudMotionBadge.className = `motion-badge ${state.posture}`;
+
+      const lanePercents = ['16.6%', '50%', '83.3%'];
+      miniAvatar.style.left = lanePercents[state.lane];
+      miniAvatar.classList.toggle('jumping', state.posture === 'LOMPAT');
+      miniAvatar.classList.toggle('ducking', state.posture === 'MENUNDUK');
+
+      const maxRefSpeed = GAME_CONFIG.BASE_SPEED_MPS + 12;
+      const pacePct = Math.min(100, Math.round((state.currentSpeed / maxRefSpeed) * 100));
+      paceBarFill.style.width = `${pacePct}%`;
+
+      if (state.controlMode === 'CAMERA') {
+        sensorBulb.classList.toggle('active', poseState.detected);
+      }
+    }
+
+    /* =========================================================================
+       13. RENDER ENGINE 3D REALISTIS (STADION + AR MIRRORED + OBJEK BERVOLUME)
+       ========================================================================= */
+    function renderScene() {
+      ctx.save();
+
+      if (state.shakeTimer > 0) {
+        const mag = state.shakeTimer * 26;
+        ctx.translate((Math.random() - 0.5) * mag, (Math.random() - 0.5) * mag);
+      }
+
+      // 1. Latar Langit Stadion 3D + Umpan Webcam Cermin (AR Blend)
+      drawSkyAndWebcamBackdrop();
+
+      // 2. Kerangka Pose Tipis (Indikator Sensor Kamera Aktif)
+      if (poseState.detected && poseState.lastLandmarks && AR_BLEND_MODES[state.arBlendIndex].showCam) {
+        drawPoseSkeletonOverlay(poseState.lastLandmarks);
+      }
+
+      // 3. Lingkungan & Lintasan Atletik 3D (Tartan, Pembatas, Lampu Stadion)
+      draw3DStadiumTrackAndProps();
+
+      // 4. Urutkan Kedalaman Z (Painter's Algorithm): Jauh -> Pelari -> Dekat
+      const behindPlayer = [];
+      const inFrontOfPlayer = [];
+      for (const ent of state.entities) {
+        if (ent.z > GAME_CONFIG.PLAYER_Z) behindPlayer.push(ent);
+        else inFrontOfPlayer.push(ent);
+      }
+      behindPlayer.sort((a, b) => b.z - a.z);
+      inFrontOfPlayer.sort((a, b) => b.z - a.z);
+
+      for (const ent of behindPlayer) draw3DEntity(ent);
+
+      // 5. Avatar Pelari 3D Berartikulasi
+      if (state.phase === 'PLAYING' || state.phase === 'CALIBRATING') {
+        draw3DArticulatedRunner();
+      }
+
+      for (const ent of inFrontOfPlayer) draw3DEntity(ent);
+
+      // 6. Efek Garis Kecepatan, Partikel & Teks Poin Melayang
+      if (state.phase === 'PLAYING' && state.currentSpeed > 14) {
+        drawSpeedLines();
+      }
+      drawParticles();
+      drawFloatingTexts();
+
+      if (state.phase === 'PLAYING' && state.idleTimer > 1.8) {
+        drawIdlePrompt();
+      }
+
+      ctx.restore();
+    }
+
+    function drawSkyAndWebcamBackdrop() {
+      const cam = getCamera3D();
+      const blend = AR_BLEND_MODES[state.arBlendIndex];
+
+      // Langit Stadion Senja-Futuristik 3D
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, cam.horizonY + 40);
+      skyGrad.addColorStop(0, '#050b1e');
+      skyGrad.addColorStop(0.55, '#10214a');
+      skyGrad.addColorStop(1, '#1e3a5f');
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, viewW, viewH);
+
+      // Pendar cahaya matahari/stadion di cakrawala
+      const glow = ctx.createRadialGradient(viewW * 0.5, cam.horizonY, 10, viewW * 0.5, cam.horizonY, viewW * 0.55);
+      glow.addColorStop(0, 'rgba(56, 189, 248, 0.36)');
+      glow.addColorStop(0.45, 'rgba(16, 185, 129, 0.14)');
+      glow.addColorStop(1, 'rgba(6, 11, 24, 0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, viewW, cam.horizonY + 140);
+
+      // Umpan Webcam Mirrored (jika kamera aktif dan mode AR aktif)
+      if (blend.showCam && poseState.isCameraReady && videoEl.readyState >= 2) {
+        const vidRatio = videoEl.videoWidth / Math.max(1, videoEl.videoHeight);
+        const canvasRatio = viewW / Math.max(1, viewH);
+        let drawW = viewW, drawH = viewH, offX = 0, offY = 0;
+        if (canvasRatio > vidRatio) {
+          drawH = viewW / vidRatio;
+          offY = (viewH - drawH) / 2;
+        } else {
+          drawW = viewH * vidRatio;
+          offX = (viewW - drawW) / 2;
+        }
+
+        ctx.save();
+        ctx.translate(viewW, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(videoEl, offX, offY, drawW, drawH);
+        ctx.restore();
+
+        // Lapisan gradasi atmosfer agar objek 3D tetap tegas & kontras tinggi
+        const tint = ctx.createLinearGradient(0, 0, 0, viewH);
+        tint.addColorStop(0, `rgba(6, 12, 28, ${blend.overlayAlphaTop})`);
+        tint.addColorStop(0.32, `rgba(12, 24, 52, ${blend.overlayAlphaTop * 0.85})`);
+        tint.addColorStop(1, `rgba(5, 10, 22, ${blend.overlayAlphaBot})`);
+        ctx.fillStyle = tint;
+        ctx.fillRect(0, 0, viewW, viewH);
+      } else {
+        // Siluet tribun stadion 3D di garis cakrawala saat mode Stadion Penuh / Keyboard
+        ctx.save();
+        ctx.fillStyle = '#091329';
+        ctx.beginPath();
+        ctx.moveTo(0, cam.horizonY + 8);
+        ctx.lineTo(viewW * 0.14, cam.horizonY - 38);
+        ctx.lineTo(viewW * 0.32, cam.horizonY - 22);
+        ctx.lineTo(viewW * 0.5, cam.horizonY - 8);
+        ctx.lineTo(viewW * 0.68, cam.horizonY - 22);
+        ctx.lineTo(viewW * 0.86, cam.horizonY - 38);
+        ctx.lineTo(viewW, cam.horizonY + 8);
+        ctx.lineTo(viewW, viewH);
+        ctx.lineTo(0, viewH);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    function drawPoseSkeletonOverlay(lm) {
+      const pairs = [
+        [11, 12], [11, 13], [13, 15], [12, 14], [14, 16],
+        [11, 23], [12, 24], [23, 24], [23, 25], [24, 26]
+      ];
+      ctx.save();
+      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = state.posture === 'LOMPAT'
+        ? 'rgba(34, 211, 238, 0.88)'
+        : state.posture === 'MENUNDUK'
+          ? 'rgba(245, 158, 11, 0.88)'
+          : 'rgba(16, 185, 129, 0.65)';
+
+      for (const [a, b] of pairs) {
+        if (!lm[a] || !lm[b]) continue;
+        if ((lm[a].visibility || 0) < 0.35 || (lm[b].visibility || 0) < 0.35) continue;
+        ctx.beginPath();
+        ctx.moveTo((1 - lm[a].x) * viewW, lm[a].y * viewH);
+        ctx.lineTo((1 - lm[b].x) * viewW, lm[b].y * viewH);
+        ctx.stroke();
+      }
+
+      if (poseState.calibrated) {
+        const baseY = poseState.baselineY * viewH;
+        ctx.setLineDash([6, 6]);
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.34)';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(viewW * 0.14, baseY);
+        ctx.lineTo(viewW * 0.86, baseY);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      const cx = poseState.smoothedCenterX * viewW;
+      const cy = poseState.smoothedShoulderY * viewH;
+      ctx.fillStyle = '#22d3ee';
+      ctx.beginPath();
+      ctx.arc(cx, cy, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function drawQuad3D(p1, p2, p3, p4, fillStyle, strokeStyle = null, lineWidth = 1) {
+      ctx.beginPath();
+      ctx.moveTo(p1.x, p1.y);
+      ctx.lineTo(p2.x, p2.y);
+      ctx.lineTo(p3.x, p3.y);
+      ctx.lineTo(p4.x, p4.y);
+      ctx.closePath();
+      if (fillStyle) {
+        ctx.fillStyle = fillStyle;
+        ctx.fill();
+      }
+      if (strokeStyle) {
+        ctx.strokeStyle = strokeStyle;
+        ctx.lineWidth = lineWidth;
+        ctx.stroke();
+      }
+    }
+
+    function draw3DStadiumTrackAndProps() {
+      const cam = getCamera3D();
+      const halfW = cam.trackHalfWidthM; // 3.75 m
+      const segLen = 3.2;                // Panjang segmen 3D (meter)
+      const numSegs = 22;
+      const zOffset = state.worldDistance % segLen;
+      const startIndex = Math.floor(state.worldDistance / segLen);
+
+      // Gambar segmen lintasan dari jauh ke dekat
+      for (let i = numSegs - 1; i >= 0; i--) {
+        const zFar = (i + 1) * segLen - zOffset + 1.4;
+        const zNear = Math.max(1.2, i * segLen - zOffset + 1.4);
+        const isEven = (startIndex + i) % 2 === 0;
+
+        // 1. Bahu rumput stadion kiri & kanan
+        const grassL1 = project3D(-halfW - 9.0, 0, zFar);
+        const grassL2 = project3D(-halfW - 0.55, 0, zFar);
+        const grassL3 = project3D(-halfW - 0.55, 0, zNear);
+        const grassL4 = project3D(-halfW - 9.0, 0, zNear);
+        drawQuad3D(grassL1, grassL2, grassL3, grassL4, isEven ? 'rgba(13, 62, 48, 0.72)' : 'rgba(10, 50, 39, 0.72)');
+
+        const grassR1 = project3D(halfW + 0.55, 0, zFar);
+        const grassR2 = project3D(halfW + 9.0, 0, zFar);
+        const grassR3 = project3D(halfW + 9.0, 0, zNear);
+        const grassR4 = project3D(halfW + 0.55, 0, zNear);
+        drawQuad3D(grassR1, grassR2, grassR3, grassR4, isEven ? 'rgba(13, 62, 48, 0.72)' : 'rgba(10, 50, 39, 0.72)');
+
+        // 2. Permukaan Lintasan Tartan Atletik 3D (Biru-Slate Olimpiade + Gradasi Realistis)
+        const t1 = project3D(-halfW, 0, zFar);
+        const t2 = project3D(halfW, 0, zFar);
+        const t3 = project3D(halfW, 0, zNear);
+        const t4 = project3D(-halfW, 0, zNear);
+        drawQuad3D(t1, t2, t3, t4, isEven ? 'rgba(23, 39, 68, 0.88)' : 'rgba(18, 31, 56, 0.88)');
+
+        // 3. Kerb tepi lintasan (merah-putih atletik 3D)
+        const curbColor = isEven ? '#e11d48' : '#e2e8f0';
+        const cL1 = project3D(-halfW - 0.55, 0.14, zFar);
+        const cL2 = project3D(-halfW, 0.14, zFar);
+        const cL3 = project3D(-halfW, 0.14, zNear);
+        const cL4 = project3D(-halfW - 0.55, 0.14, zNear);
+        drawQuad3D(cL1, cL2, cL3, cL4, curbColor);
+
+        const cR1 = project3D(halfW, 0.14, zFar);
+        const cR2 = project3D(halfW + 0.55, 0.14, zFar);
+        const cR3 = project3D(halfW + 0.55, 0.14, zNear);
+        const cR4 = project3D(halfW, 0.14, zNear);
+        drawQuad3D(cR1, cR2, cR3, cR4, curbColor);
+
+        // 4. Sorotan Jalur Aktif Pemain
+        const activeL = -halfW + state.lane * GAME_CONFIG.LANE_WIDTH_M;
+        const activeR = activeL + GAME_CONFIG.LANE_WIDTH_M;
+        const a1 = project3D(activeL, 0.01, zFar);
+        const a2 = project3D(activeR, 0.01, zFar);
+        const a3 = project3D(activeR, 0.01, zNear);
+        const a4 = project3D(activeL, 0.01, zNear);
+        drawQuad3D(a1, a2, a3, a4, isEven ? 'rgba(34, 211, 238, 0.15)' : 'rgba(34, 211, 238, 0.09)');
+
+        // 5. Garis Marka Putih Antar-Jalur 3D
+        const laneDividers = [-halfW + GAME_CONFIG.LANE_WIDTH_M, halfW - GAME_CONFIG.LANE_WIDTH_M];
+        for (const divX of laneDividers) {
+          const lineW = 0.065;
+          const l1 = project3D(divX - lineW, 0.02, zFar);
+          const l2 = project3D(divX + lineW, 0.02, zFar);
+          const l3 = project3D(divX + lineW, 0.02, zNear);
+          const l4 = project3D(divX - lineW, 0.02, zNear);
+          drawQuad3D(l1, l2, l3, l4, isEven ? 'rgba(248, 250, 252, 0.72)' : 'rgba(248, 250, 252, 0.28)');
+        }
+
+        // 6. Tiang Lampu Stadion 3D & Pagar Pembatas tiap 4 segmen
+        if ((startIndex + i) % 4 === 0 && zFar < 62) {
+          draw3DStadiumLightPole(-halfW - 1.5, zFar, -1);
+          draw3DStadiumLightPole(halfW + 1.5, zFar, 1);
+        }
+      }
+
+      // Garis Tepi Neon Tajam
+      ctx.save();
+      const leftFar = project3D(-halfW, 0.05, 65);
+      const leftNear = project3D(-halfW, 0.05, 1.5);
+      const rightFar = project3D(halfW, 0.05, 65);
+      const rightNear = project3D(halfW, 0.05, 1.5);
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.75)';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(leftFar.x, leftFar.y); ctx.lineTo(leftNear.x, leftNear.y);
+      ctx.moveTo(rightFar.x, rightFar.y); ctx.lineTo(rightNear.x, rightNear.y);
+      ctx.stroke();
+
+      // Label Jalur di Dasar Lintasan
+      const labels = ['KIRI', 'TENGAH', 'KANAN'];
+      ctx.font = '800 12px "Outfit", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillStyle = 'rgba(226, 232, 240, 0.65)';
+      for (let l = 0; l < 3; l++) {
+        const lp = project3D(laneToWorldX(l), 0, 3.8);
+        ctx.fillText(labels[l], lp.x, Math.min(viewH - 12, lp.y));
+      }
+
+      // Kabut Kedalaman (Atmospheric Depth Fog) di Cakrawala
+      const fogGrad = ctx.createLinearGradient(0, cam.horizonY - 12, 0, cam.horizonY + 85);
+      fogGrad.addColorStop(0, 'rgba(14, 30, 62, 0.92)');
+      fogGrad.addColorStop(0.45, 'rgba(14, 30, 62, 0.42)');
+      fogGrad.addColorStop(1, 'rgba(14, 30, 62, 0)');
+      ctx.fillStyle = fogGrad;
+      ctx.fillRect(0, cam.horizonY - 12, viewW, 97);
+      ctx.restore();
+    }
+
+    function draw3DStadiumLightPole(wx, wz, sideDir) {
+      const base = project3D(wx, 0, wz);
+      const top = project3D(wx, 5.2, wz);
+      const arm = project3D(wx - sideDir * 1.1, 5.4, wz);
+      const alpha = Math.max(0.15, Math.min(0.9, 1 - (wz - 12) / 56));
+
+      ctx.save();
+      ctx.globalAlpha = alpha;
+      // Tiang baja
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = Math.max(1.5, 0.14 * base.scale);
+      ctx.beginPath();
+      ctx.moveTo(base.x, base.y);
+      ctx.lineTo(top.x, top.y);
+      ctx.lineTo(arm.x, arm.y);
+      ctx.stroke();
+
+      // Lampu sorot LED stadion
+      const bulbR = Math.max(2, 0.24 * base.scale);
+      const glow = ctx.createRadialGradient(arm.x, arm.y, 1, arm.x, arm.y, bulbR * 3.8);
+      glow.addColorStop(0, 'rgba(224, 242, 254, 0.95)');
+      glow.addColorStop(0.35, 'rgba(56, 189, 248, 0.45)');
+      glow.addColorStop(1, 'rgba(56, 189, 248, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(arm.x, arm.y, bulbR * 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    function draw3DEntity(ent) {
+      const fogAlpha = Math.max(0.18, Math.min(1, 1 - (ent.z - GAME_CONFIG.FOG_START_Z) / 34));
+      ctx.save();
+      ctx.globalAlpha = fogAlpha;
+
+      if (ent.type === 'rock') draw3DBoulder(ent);
+      else if (ent.type === 'bar') draw3DGantryBar(ent);
+      else if (ent.type === 'gate') draw3DAnswerPortal(ent);
+
+      ctx.restore();
+    }
+
+    // Rintangan 1: Batu 3D Polihedral Berbidang dengan Pencahayaan & Bayangan
+    function draw3DBoulder(ent) {
+      const zFront = ent.z;
+      const zBack = ent.z + 1.05;
+
+      for (const laneIdx of ent.lanes) {
+        const cx = laneToWorldX(laneIdx);
+        const rw = 0.88;
+        const rh = 0.92;
+
+        // Bayangan kontak di atas lintasan
+        const shCenter = project3D(cx, 0.02, zFront + 0.35);
+        ctx.fillStyle = 'rgba(2, 6, 23, 0.58)';
+        ctx.beginPath();
+        ctx.ellipse(shCenter.x, shCenter.y, rw * 1.15 * shCenter.scale, 0.32 * shCenter.scale, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Titik-titik 3D batu (depan & belakang)
+        const fL = project3D(cx - rw, 0, zFront);
+        const fR = project3D(cx + rw, 0, zFront);
+        const fTopL = project3D(cx - rw * 0.65, rh * 0.78, zFront + 0.1);
+        const fPeak = project3D(cx + rw * 0.08, rh * 1.05, zFront + 0.25);
+        const fTopR = project3D(cx + rw * 0.75, rh * 0.68, zFront + 0.12);
+
+        const bL = project3D(cx - rw * 0.9, 0.12, zBack);
+        const bPeak = project3D(cx - rw * 0.1, rh * 0.95, zBack);
+        const bR = project3D(cx + rw * 0.85, 0.1, zBack);
+
+        // Bidang sisi atas kiri (terang kena cahaya stadion)
+        drawQuad3D(bL, bPeak, fPeak, fTopL, '#d97706', '#fbbf24', 1);
+        // Bidang sisi atas kanan (agak teduh)
+        drawQuad3D(bPeak, bR, fTopR, fPeak, '#b45309', '#f59e0b', 1);
+
+        // Bidang depan utama (bertekstur gradasi batu realistis)
+        const rockGrad = ctx.createLinearGradient(fPeak.x, fPeak.y, fL.x, fL.y);
+        rockGrad.addColorStop(0, '#f59e0b');
+        rockGrad.addColorStop(0.55, '#92400e');
+        rockGrad.addColorStop(1, '#451a03');
+        ctx.beginPath();
+        ctx.moveTo(fL.x, fL.y);
+        ctx.lineTo(fTopL.x, fTopL.y);
+        ctx.lineTo(fPeak.x, fPeak.y);
+        ctx.lineTo(fTopR.x, fTopR.y);
+        ctx.lineTo(fR.x, fR.y);
+        ctx.closePath();
+        ctx.fillStyle = rockGrad;
+        ctx.fill();
+        ctx.strokeStyle = '#fde68a';
+        ctx.lineWidth = Math.max(1, 0.04 * fPeak.scale);
+        ctx.stroke();
+
+        // Faset bayangan samping kanan bawah untuk efek 3D tegas
+        ctx.beginPath();
+        ctx.moveTo(fPeak.x, fPeak.y);
+        ctx.lineTo(fTopR.x, fTopR.y);
+        ctx.lineTo(fR.x, fR.y);
+        ctx.lineTo((fL.x + fR.x) * 0.54, fR.y);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(28, 12, 4, 0.38)';
+        ctx.fill();
+
+        // Badge holografik 3D di atas batu
+        if (ent.z < 42) {
+          const lblP = project3D(cx, rh + 0.42, zFront);
+          const fontSize = Math.max(10, Math.round(0.26 * lblP.scale));
+          ctx.font = `900 ${fontSize}px "Outfit", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = 'rgba(2, 6, 23, 0.85)';
+          ctx.strokeText('⬆ LOMPAT', lblP.x, lblP.y);
+          ctx.fillStyle = '#fef08a';
+          ctx.fillText('⬆ LOMPAT', lblP.x, lblP.y);
+        }
+      }
+    }
+
+    // Rintangan 2: Palang Tinggi 3D (Tiang Baja + Bilah Hazard Bervolume + Bayangan Kolong)
+    function draw3DGantryBar(ent) {
+      const zFront = ent.z;
+      const zBack = ent.z + 0.55;
+      const beamBotY = 1.38;
+      const beamTopY = 2.15;
+
+      for (const laneIdx of ent.lanes) {
+        const cx = laneToWorldX(laneIdx);
+        const halfSpan = GAME_CONFIG.LANE_WIDTH_M * 0.46;
+        const postThick = 0.16;
+
+        // Bayangan kolong di tanah (memperjelas ruang kosong untuk menunduk)
+        const sh1 = project3D(cx - halfSpan, 0.02, zBack + 0.25);
+        const sh2 = project3D(cx + halfSpan, 0.02, zBack + 0.25);
+        const sh3 = project3D(cx + halfSpan, 0.02, zFront - 0.15);
+        const sh4 = project3D(cx - halfSpan, 0.02, zFront - 0.15);
+        drawQuad3D(sh1, sh2, sh3, sh4, 'rgba(2, 6, 23, 0.5)');
+
+        // Tiang Baja Kiri & Kanan (Sisi Belakang + Depan 3D)
+        for (const side of [-1, 1]) {
+          const px = cx + side * (halfSpan - postThick * 0.5);
+          const pBotF1 = project3D(px - postThick * 0.5, 0, zFront);
+          const pBotF2 = project3D(px + postThick * 0.5, 0, zFront);
+          const pTopF2 = project3D(px + postThick * 0.5, beamTopY + 0.08, zFront);
+          const pTopF1 = project3D(px - postThick * 0.5, beamTopY + 0.08, zFront);
+
+          const pBotB = project3D(px + side * postThick * 0.5, 0, zBack);
+          const pTopB = project3D(px + side * postThick * 0.5, beamTopY + 0.08, zBack);
+
+          // Kedalaman samping tiang
+          drawQuad3D(pBotF2, pBotB, pTopB, pTopF2, '#334155');
+          // Muka depan tiang metalik
+          const metalGrad = ctx.createLinearGradient(pBotF1.x, 0, pBotF2.x, 0);
+          metalGrad.addColorStop(0, '#475569');
+          metalGrad.addColorStop(0.5, '#cbd5e1');
+          metalGrad.addColorStop(1, '#334155');
+          drawQuad3D(pBotF1, pBotF2, pTopF2, pTopF1, metalGrad);
+        }
+
+        // Bilah Palang Atas 3D (Sisi Bawah Gelap + Sisi Atas + Muka Depan Strip Bahaya)
+        const bFrontTL = project3D(cx - halfSpan, beamTopY, zFront);
+        const bFrontTR = project3D(cx + halfSpan, beamTopY, zFront);
+        const bFrontBR = project3D(cx + halfSpan, beamBotY, zFront);
+        const bFrontBL = project3D(cx - halfSpan, beamBotY, zFront);
+
+        const bBackTL = project3D(cx - halfSpan, beamTopY, zBack);
+        const bBackTR = project3D(cx + halfSpan, beamTopY, zBack);
+        const bBackBR = project3D(cx + halfSpan, beamBotY, zBack);
+        const bBackBL = project3D(cx - halfSpan, beamBotY, zBack);
+
+        // Sisi bawah palang (terlihat dari kamera rendah -> efek 3D kuat)
+        drawQuad3D(bBackBL, bBackBR, bFrontBR, bFrontBL, '#4c0519');
+        // Sisi atas palang
+        drawQuad3D(bBackTL, bBackTR, bFrontTR, bFrontTL, '#fb7185');
+
+        // Muka depan palang merah-oranye + strip hazard diagonal
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(bFrontTL.x, bFrontTL.y);
+        ctx.lineTo(bFrontTR.x, bFrontTR.y);
+        ctx.lineTo(bFrontBR.x, bFrontBR.y);
+        ctx.lineTo(bFrontBL.x, bFrontBL.y);
+        ctx.closePath();
+
+        const beamGrad = ctx.createLinearGradient(0, bFrontTL.y, 0, bFrontBL.y);
+        beamGrad.addColorStop(0, '#f43f5e');
+        beamGrad.addColorStop(1, '#be123c');
+        ctx.fillStyle = beamGrad;
+        ctx.fill();
+        ctx.clip();
+
+        // Garis bahaya diagonal putih-kuning
+        const wPx = bFrontTR.x - bFrontTL.x;
+        const hPx = bFrontBL.y - bFrontTL.y;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.24)';
+        const stripeStep = Math.max(10, wPx / 6);
+        for (let sx = bFrontTL.x - hPx; sx < bFrontTR.x + hPx; sx += stripeStep) {
+          ctx.beginPath();
+          ctx.moveTo(sx, bFrontTL.y);
+          ctx.lineTo(sx + stripeStep * 0.42, bFrontTL.y);
+          ctx.lineTo(sx + stripeStep * 0.42 - hPx * 0.7, bFrontBL.y);
+          ctx.lineTo(sx - hPx * 0.7, bFrontBL.y);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Bingkai terang palang
+        drawQuad3D(bFrontTL, bFrontTR, bFrontBR, bFrontBL, null, '#fecdd3', Math.max(1.2, 0.03 * bFrontTL.scale));
+
+        if (ent.z < 45) {
+          const midX = (bFrontTL.x + bFrontTR.x) * 0.5;
+          const midY = (bFrontTL.y + bFrontBL.y) * 0.5;
+          const fontSize = Math.max(10, Math.round(0.28 * bFrontTL.scale));
+          ctx.font = `900 ${fontSize}px "Outfit", sans-serif`;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = 'rgba(2, 6, 23, 0.85)';
+          ctx.strokeText('⬇ NUNDUK', midX, midY);
+          ctx.fillStyle = '#ffffff';
+          ctx.fillText('⬇ NUNDUK', midX, midY);
+        }
+      }
+    }
+
+    // Rintangan 3: Gerbang Portal Pengetahuan 3D (3 Jalur A / B / C Berketebalan)
+    function draw3DAnswerPortal(ent) {
+      if (!ent.question) return;
+      const labels = ['A', 'B', 'C'];
+      const accentColors = ['#38bdf8', '#a78bfa', '#2dd4bf'];
+      const zFront = ent.z;
+      const zBack = ent.z + 0.8;
+      const gateH = 2.65;
+      const boardBotY = 1.62;
+
+      for (let laneIdx = 0; laneIdx < 3; laneIdx++) {
+        const cx = laneToWorldX(laneIdx);
+        const halfW = GAME_CONFIG.LANE_WIDTH_M * 0.45;
+        const isSelected = state.lane === laneIdx;
+        const col = isSelected ? '#22d3ee' : accentColors[laneIdx];
+
+        // Pad proyektor neon di lantai lintasan
+        const pad1 = project3D(cx - halfW, 0.02, zBack);
+        const pad2 = project3D(cx + halfW, 0.02, zBack);
+        const pad3 = project3D(cx + halfW, 0.02, zFront);
+        const pad4 = project3D(cx - halfW, 0.02, zFront);
+        drawQuad3D(pad1, pad2, pad3, pad4, isSelected ? 'rgba(34, 211, 238, 0.34)' : 'rgba(15, 23, 42, 0.45)', col, 1.5);
+
+        // Dinding Samping 3D Gerbang (memberikan kesan lorong portal bervolume)
+        const sideWallAlpha = isSelected ? 'rgba(34, 211, 238, 0.24)' : 'rgba(30, 41, 59, 0.55)';
+        for (const side of [-1, 1]) {
+          const sx = cx + side * halfW;
+          const w1 = project3D(sx, 0, zBack);
+          const w2 = project3D(sx, gateH, zBack);
+          const w3 = project3D(sx, gateH, zFront);
+          const w4 = project3D(sx, 0, zFront);
+          drawQuad3D(w1, w2, w3, w4, sideWallAlpha, col, Math.max(1, 0.025 * w3.scale));
+        }
+
+        // Tirai Energi Holografik Transparan di dalam Gerbang
+        const cur1 = project3D(cx - halfW, boardBotY, zFront);
+        const cur2 = project3D(cx + halfW, boardBotY, zFront);
+        const cur3 = project3D(cx + halfW, 0, zFront);
+        const cur4 = project3D(cx - halfW, 0, zFront);
+        const curGrad = ctx.createLinearGradient(0, cur1.y, 0, cur3.y);
+        curGrad.addColorStop(0, isSelected ? 'rgba(34, 211, 238, 0.34)' : 'rgba(56, 189, 248, 0.14)');
+        curGrad.addColorStop(1, 'rgba(15, 23, 42, 0.04)');
+        drawQuad3D(cur1, cur2, cur3, cur4, curGrad);
+
+        // Kotak Papan LED Jawaban 3D di Bagian Atas Gerbang
+        const bFrontTL = project3D(cx - halfW, gateH, zFront);
+        const bFrontTR = project3D(cx + halfW, gateH, zFront);
+        const bFrontBR = project3D(cx + halfW, boardBotY, zFront);
+        const bFrontBL = project3D(cx - halfW, boardBotY, zFront);
+
+        const bBackTL = project3D(cx - halfW, gateH, zBack);
+        const bBackTR = project3D(cx + halfW, gateH, zBack);
+
+        // Atap 3D papan LED
+        drawQuad3D(bBackTL, bBackTR, bFrontTR, bFrontTL, isSelected ? '#0891b2' : '#1e293b');
+
+        // Muka depan papan LED
+        const boardBg = isSelected ? 'rgba(6, 182, 212, 0.94)' : 'rgba(15, 23, 42, 0.93)';
+        drawQuad3D(bFrontTL, bFrontTR, bFrontBR, bFrontBL, boardBg, col, Math.max(1.8, 0.045 * bFrontTL.scale));
+
+        // Teks Jawaban (terbaca normal, membungkus otomatis)
+        if (ent.z < 52) {
+          const midX = (bFrontTL.x + bFrontTR.x) * 0.5;
+          const midY = (bFrontTL.y + bFrontBL.y) * 0.5;
+          const maxW = (bFrontTR.x - bFrontTL.x) * 0.88;
+          const fontSize = Math.max(10, Math.min(22, Math.round(0.24 * bFrontTL.scale)));
+          const optText = `${labels[laneIdx]}. ${ent.question.options[laneIdx] || ''}`;
+
+          ctx.font = `800 ${fontSize}px "Plus Jakarta Sans", sans-serif`;
+          ctx.fillStyle = isSelected ? '#04131c' : '#f8fafc';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          drawWrappedText(ctx, optText, midX, midY, maxW, fontSize * 1.16);
+        }
+      }
+    }
+
+    function drawWrappedText(context, text, x, y, maxWidth, lineHeight) {
+      const words = String(text).split(' ');
+      const lines = [];
+      let current = '';
+      for (const word of words) {
+        const test = current ? `${current} ${word}` : word;
+        if (context.measureText(test).width > maxWidth && current) {
+          lines.push(current);
+          current = word;
+        } else {
+          current = test;
+        }
+      }
+      if (current) lines.push(current);
+      const startY = y - ((lines.length - 1) * lineHeight) / 2;
+      lines.forEach((line, idx) => context.fillText(line, x, startY + idx * lineHeight));
+    }
+
+    // Avatar Pelari 3D Berartikulasi (Tampak Belakang dengan Pencahayaan, Bayangan & Postur Nyata)
+    function draw3DArticulatedRunner() {
+      const wx = laneToWorldX(state.visualLaneX);
+      const groundP = project3D(wx, 0, GAME_CONFIG.PLAYER_Z);
+      const scale = groundP.scale; // piksel per meter di posisi pelari
+
+      const runPhase = state.runnerAnimPhase;
+      const isRun = state.currentSpeed > 1.2 && state.jumpY < 0.25;
+      const stride = isRun ? Math.sin(runPhase) : 0;
+      const bounceM = isRun ? Math.abs(Math.cos(runPhase)) * 0.1 : Math.sin(performance.now() * 0.004) * 0.025;
+      const duck = state.duckFactor;
+      const jump = state.jumpY;
+
+      // 1. Bayangan Kontak Realistis di Tanah (mengecil & memudar saat melompat)
+      const shadowScale = Math.max(0.42, 1 - jump * 0.35);
+      ctx.save();
+      ctx.fillStyle = `rgba(2, 6, 23, ${0.62 * shadowScale})`;
+      ctx.beginPath();
+      ctx.ellipse(groundP.x, groundP.y + 3, 0.56 * scale * shadowScale, 0.18 * scale * shadowScale, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Cincin energi bawah kaki saat melompat
+      if (jump > 0.25) {
+        ctx.strokeStyle = 'rgba(34, 211, 238, 0.55)';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.ellipse(groundP.x, groundP.y + 2, 0.65 * scale * (1 + jump * 0.2), 0.2 * scale, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // 2. Kerangka Tubuh 3D Karakter
+      const baseScreenY = groundP.y - (jump + bounceM) * scale;
+      const crouchCompress = 1 - duck * 0.44;
+      const tiltX = (state.lane - state.visualLaneX) * 0.22; // Efek miring realistis saat pindah jalur
+
+      ctx.save();
+      ctx.translate(groundP.x, baseScreenY);
+      ctx.rotate(tiltX);
+
+      const u = scale * 0.52; // Unit skala tubuh proporsional (~1.75m tinggi)
+
+      // Fungsi gambar tungkai 3D dengan sendi lutut & sepatu
+      function drawLeg(side, phaseSign, isBackLayer) {
+        const swing = stride * phaseSign;
+        const hipX = side * 0.26 * u;
+        const hipY = -1.28 * u * crouchCompress;
+        const kneeLift = Math.max(0, swing) * 0.38 * u + (jump > 0.3 ? 0.35 * u : 0);
+        const kneeX = hipX + side * 0.05 * u;
+        const kneeY = -0.68 * u * crouchCompress - kneeLift;
+        const footX = hipX + side * 0.06 * u;
+        const footY = -0.08 * u - Math.max(0, swing) * 0.48 * u - (jump > 0.3 ? 0.42 * u : 0);
+
+        // Paha
+        ctx.strokeStyle = isBackLayer ? '#0f172a' : '#1e293b';
+        ctx.lineWidth = 0.28 * u;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(hipX, hipY);
+        ctx.lineTo(kneeX, kneeY);
+        ctx.stroke();
+
+        // Betis
+        ctx.strokeStyle = isBackLayer ? '#0284c7' : '#38bdf8';
+        ctx.lineWidth = 0.22 * u;
+        ctx.beginPath();
+        ctx.moveTo(kneeX, kneeY);
+        ctx.lineTo(footX, footY);
+        ctx.stroke();
+
+        // Sepatu Olahraga 3D + Sol Neon
+        ctx.fillStyle = isBackLayer ? '#e2e8f0' : '#ffffff';
+        ctx.beginPath();
+        ctx.ellipse(footX, footY, 0.17 * u, 0.11 * u, 0, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (swing > 0.2 || jump > 0.3) {
+          // Sol sepatu terlihat saat kaki terangkat ke belakang
+          ctx.fillStyle = '#22d3ee';
+          ctx.beginPath();
+          ctx.ellipse(footX, footY + 0.02 * u, 0.13 * u, 0.07 * u, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      function drawArm(side, phaseSign, isBackLayer) {
+        const swing = stride * phaseSign;
+        const shX = side * 0.56 * u;
+        const shY = -2.28 * u * crouchCompress;
+        const elX = side * (0.76 + duck * 0.15) * u;
+        const elY = -1.72 * u * crouchCompress - swing * 0.28 * u - (jump > 0.3 ? 0.35 * u : 0);
+        const handX = side * (0.68 + duck * 0.1) * u;
+        const handY = elY + (jump > 0.3 ? -0.35 * u : 0.34 * u) - swing * 0.18 * u;
+
+        ctx.strokeStyle = isBackLayer ? '#0d9488' : '#2dd4bf';
+        ctx.lineWidth = 0.21 * u;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(shX, shY);
+        ctx.lineTo(elX, elY);
+        ctx.lineTo(handX, handY);
+        ctx.stroke();
+
+        // Sarung tangan sporty
+        ctx.fillStyle = '#0f172a';
+        ctx.beginPath();
+        ctx.arc(handX, handY, 0.12 * u, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Layer belakang (tungkai yang melangkah ke depan/jauh)
+      const leftInFront = stride >= 0;
+      drawLeg(leftInFront ? 1 : -1, leftInFront ? -1 : 1, true);
+      drawArm(leftInFront ? -1 : 1, leftInFront ? 1 : -1, true);
+
+      // Celana Olahraga / Pinggul 3D
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.roundRect(-0.48 * u, -1.48 * u * crouchCompress, 0.96 * u, 0.42 * u * crouchCompress, 0.14 * u);
+      ctx.fill();
+
+      // Torso / Jaket Atletik 3D Shaded (Punggung)
+      const torsoTopY = -2.48 * u * crouchCompress;
+      const torsoH = 1.15 * u * crouchCompress;
+      const torsoGrad = ctx.createLinearGradient(-0.55 * u, torsoTopY, 0.55 * u, torsoTopY + torsoH);
+      torsoGrad.addColorStop(0, '#34d399');
+      torsoGrad.addColorStop(0.5, '#059669');
+      torsoGrad.addColorStop(1, '#0284c7');
+
+      ctx.fillStyle = torsoGrad;
+      ctx.strokeStyle = 'rgba(167, 243, 208, 0.7)';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-0.58 * u, torsoTopY + 0.12 * u);
+      ctx.quadraticCurveTo(0, torsoTopY - 0.08 * u, 0.58 * u, torsoTopY + 0.12 * u);
+      ctx.lineTo(0.45 * u, torsoTopY + torsoH);
+      ctx.lineTo(-0.45 * u, torsoTopY + torsoH);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Strip Punggung Futuristik Menyala (Nomor / Indikator Energi Lari)
+      ctx.fillStyle = state.posture === 'MENUNDUK' ? '#fbbf24' : '#22d3ee';
+      ctx.beginPath();
+      ctx.roundRect(-0.09 * u, torsoTopY + 0.22 * u, 0.18 * u, torsoH * 0.62, 0.08 * u);
+      ctx.fill();
+
+      // Layer depan (tungkai yang terangkat mendekati kamera)
+      drawLeg(leftInFront ? -1 : 1, leftInFront ? 1 : -1, false);
+      drawArm(leftInFront ? 1 : -1, leftInFront ? -1 : 1, false);
+
+      // Kepala / Helm Atletik 3D dengan Highlight Specular
+      const headY = torsoTopY - 0.34 * u + duck * 0.25 * u;
+      const headR = 0.39 * u;
+      const headGrad = ctx.createRadialGradient(-0.12 * u, headY - 0.14 * u, 0.05 * u, 0, headY, headR);
+      headGrad.addColorStop(0, '#ffffff');
+      headGrad.addColorStop(0.65, '#cbd5e1');
+      headGrad.addColorStop(1, '#475569');
+
+      ctx.fillStyle = headGrad;
+      ctx.beginPath();
+      ctx.arc(0, headY, headR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Pita Visor AR Neon di Belakang Helm
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 0.11 * u;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, headY, headR * 0.85, Math.PI * 0.15, Math.PI * 0.85);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    function drawSpeedLines() {
+      const intensity = Math.min(1, (state.currentSpeed - 14) / 14);
+      const t = performance.now() * 0.012;
+      ctx.save();
+      ctx.strokeStyle = `rgba(186, 230, 253, ${0.22 * intensity})`;
+      ctx.lineWidth = 2;
+
+      for (let i = 0; i < 10; i++) {
+        const angle = (i / 10) * Math.PI * 2 + Math.sin(t + i) * 0.08;
+        const r1 = Math.min(viewW, viewH) * (0.38 + ((t * 0.15 + i * 0.17) % 0.18));
+        const r2 = r1 + 55 + 45 * intensity;
+        ctx.beginPath();
+        ctx.moveTo(viewW * 0.5 + Math.cos(angle) * r1, viewH * 0.35 + Math.sin(angle) * r1);
+        ctx.lineTo(viewW * 0.5 + Math.cos(angle) * r2, viewH * 0.35 + Math.sin(angle) * r2);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    function drawParticles() {
+      for (const p of state.particles) {
+        const alpha = Math.max(0, p.life / p.maxLife);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
+    function drawFloatingTexts() {
+      for (const ft of state.floatingTexts) {
+        const alpha = Math.max(0, ft.life / ft.maxLife);
+        ctx.save();
+        ctx.globalAlpha = alpha;
+        ctx.font = `900 ${Math.round(24 * ft.scale)}px "Outfit", sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.lineWidth = 5;
+        ctx.strokeStyle = 'rgba(2, 6, 23, 0.88)';
+        ctx.strokeText(ft.text, ft.x, ft.y);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, ft.x, ft.y);
+        ctx.restore();
+      }
+    }
+
+    function drawIdlePrompt() {
+      const pulse = 0.74 + 0.26 * Math.sin(performance.now() * 0.008);
+      const msg = state.controlMode === 'CAMERA'
+        ? '🏃 LARI DI TEMPAT UNTUK MAJU!'
+        : '⌨️ TAHAN TOMBOL W / SHIFT UNTUK BERLARI!';
+
+      ctx.save();
+      ctx.globalAlpha = pulse;
+      const boxW = Math.min(viewW * 0.86, 440);
+      const boxH = 46;
+      const bx = (viewW - boxW) / 2;
+      const by = viewH * 0.52;
+
+      ctx.fillStyle = 'rgba(11, 18, 36, 0.88)';
+      ctx.strokeStyle = '#22d3ee';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(bx, by, boxW, boxH, 14);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = '#67e8f9';
+      ctx.font = '800 16px "Outfit", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(msg, viewW / 2, by + boxH / 2);
+      ctx.restore();
+    }
+
+    // Main Render Loop 60 FPS
+    let lastFrameTime = performance.now();
+    function mainLoop(now) {
+      const dt = Math.min(0.05, (now - lastFrameTime) / 1000);
+      lastFrameTime = now;
+
+      updateSimulation(dt);
+      renderScene();
+      requestAnimationFrame(mainLoop);
+    }
+    requestAnimationFrame(mainLoop);
+
+    /* =========================================================================
+       14. INTEGRASI GOOGLE SHEETS LEADERBOARD (ANTI-CORS + ANTI-XSS + FALLBACK)
+       ========================================================================= */
+    const DEFAULT_FALLBACK_LEADERBOARD = [
+      { nama: 'Nadia Putri', kelas: '8A', skor: 90, mode: 'Single Player' },
+      { nama: 'Dimas Pratama', kelas: '8B', skor: 70, mode: 'Single Player' },
+      { nama: 'Aulia Rahma', kelas: '7C', skor: 60, mode: 'Single Player' },
+      { nama: 'Bagas Saputra', kelas: '9A', skor: 40, mode: 'Single Player' },
+      { nama: 'Citra Lestari', kelas: '7A', skor: 30, mode: 'Single Player' }
+    ];
+
+    function getLocalLeaderboard() {
+      try {
+        const raw = localStorage.getItem(GAME_CONFIG.LOCAL_STORAGE_LB_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (e) {}
+      return DEFAULT_FALLBACK_LEADERBOARD.slice();
+    }
+
+    function saveToLocalLeaderboard(entry) {
+      const list = getLocalLeaderboard();
+      list.push(entry);
+      list.sort((a, b) => Number(b.skor) - Number(a.skor));
+      const top5 = list.slice(0, 5);
+      try {
+        localStorage.setItem(GAME_CONFIG.LOCAL_STORAGE_LB_KEY, JSON.stringify(top5));
+      } catch (e) {}
+      return top5;
+    }
+
+    function renderLeaderboardTable(rows, currentPlayerEntry) {
+      leaderboardBody.innerHTML = '';
+      const top5 = (rows || []).slice(0, 5);
+
+      if (top5.length === 0) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 4;
+        td.textContent = 'Belum ada data skor.';
+        tr.appendChild(td);
+        leaderboardBody.appendChild(tr);
+        return;
+      }
+
+      const medals = ['🥇', '🥈', '🥉', '4', '5'];
+      top5.forEach((item, index) => {
+        const tr = document.createElement('tr');
+        if (
+          currentPlayerEntry &&
+          String(item.nama) === String(currentPlayerEntry.nama) &&
+          Number(item.skor) === Number(currentPlayerEntry.skor)
+        ) {
+          tr.className = 'lb-highlight';
+        }
+
+        const tdRank = document.createElement('td');
+        tdRank.textContent = medals[index] || String(index + 1);
+
+        const tdNama = document.createElement('td');
+        tdNama.textContent = String(item.nama || 'Tanpa Nama');
+
+        const tdKelas = document.createElement('td');
+        tdKelas.textContent = String(item.kelas || '-');
+
+        const tdSkor = document.createElement('td');
+        tdSkor.className = 'score-col';
+        tdSkor.textContent = String(item.skor ?? 0);
+
+        tr.appendChild(tdRank);
+        tr.appendChild(tdNama);
+        tr.appendChild(tdKelas);
+        tr.appendChild(tdSkor);
+        leaderboardBody.appendChild(tr);
+      });
+    }
+
+    async function submitScoreAndLoadLeaderboard() {
+      const payload = {
+        timestamp: new Date().toISOString(),
+        nama: state.playerName,
+        kelas: state.playerClass,
+        skor: state.score,
+        mode: GAME_CONFIG.GAME_MODE
+      };
+
+      const localTop5 = saveToLocalLeaderboard(payload);
+      const isPlaceholderUrl = !SCRIPT_URL || SCRIPT_URL.includes('GANTI_DENGAN_URL_WEB_APP_ANDA');
+
+      if (isPlaceholderUrl || !navigator.onLine) {
+        lbSyncStatus.textContent = isPlaceholderUrl
+          ? 'Mode Lokal (URL Sheets belum diatur)'
+          : 'Mode Offline (Tersimpan lokal)';
+        renderLeaderboardTable(localTop5, payload);
+        return;
+      }
+
+      lbSyncStatus.textContent = 'Menyinkronkan ke Google Sheets...';
+
+      try {
+        const response = await fetch(SCRIPT_URL, {
+          method: 'POST',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        const data = await response.json();
+        if (data && Array.isArray(data.leaderboard) && data.leaderboard.length > 0) {
+          lbSyncStatus.textContent = 'Tersinkron ke Google Sheets ✓';
+          renderLeaderboardTable(data.leaderboard, payload);
+        } else {
+          lbSyncStatus.textContent = 'Terkirim ke Sheets (Tampilan lokal)';
+          renderLeaderboardTable(localTop5, payload);
+        }
+      } catch (err) {
+        lbSyncStatus.textContent = 'Gagal terhubung ke Sheets — Menampilkan skor lokal';
+        renderLeaderboardTable(localTop5, payload);
+      }
+    }
+
+    /* =========================================================================
+       15. EVENT LISTENER ANTARMUKA & MODAL BANK SOAL
+       ========================================================================= */
+    function readPlayerIdentity() {
+      const nama = inputNama.value.trim();
+      const kelas = inputKelas.value.trim();
+      if (!nama) {
+        startStatus.textContent = 'Silakan isi Nama Lengkap Siswa terlebih dahulu.';
+        startStatus.classList.add('error');
+        inputNama.focus();
+        return false;
+      }
+      state.playerName = nama;
+      state.playerClass = kelas || '-';
+      return true;
+    }
+
+    // Modal Bank Soal
+    document.getElementById('btnOpenBankModal').addEventListener('click', () => {
+      AudioEngine.click();
+      bankModal.classList.remove('hidden');
+      refreshBankUI();
+    });
+
+    document.getElementById('btnCloseBankModal').addEventListener('click', () => {
+      AudioEngine.click();
+      bankModal.classList.add('hidden');
+    });
+
+    tabLocalBtn.addEventListener('click', () => {
+      AudioEngine.click();
+      tabLocalBtn.classList.add('active');
+      tabSheetsBtn.classList.remove('active');
+      panelLocal.classList.remove('hidden');
+      panelSheets.classList.add('hidden');
+    });
+
+    tabSheetsBtn.addEventListener('click', () => {
+      AudioEngine.click();
+      tabSheetsBtn.classList.add('active');
+      tabLocalBtn.classList.remove('active');
+      panelSheets.classList.remove('hidden');
+      panelLocal.classList.add('hidden');
+    });
+
+    fileDropzone.addEventListener('click', () => questionFileInput.click());
+    fileDropzone.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') questionFileInput.click();
+    });
+    fileDropzone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      fileDropzone.classList.add('dragover');
+    });
+    fileDropzone.addEventListener('dragleave', () => fileDropzone.classList.remove('dragover'));
+    fileDropzone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      fileDropzone.classList.remove('dragover');
+      if (e.dataTransfer && e.dataTransfer.files[0]) {
+        handleUploadedQuestionFile(e.dataTransfer.files[0]);
+      }
+    });
+
+    questionFileInput.addEventListener('change', (e) => {
+      if (e.target.files && e.target.files[0]) {
+        handleUploadedQuestionFile(e.target.files[0]);
+        e.target.value = '';
+      }
+    });
+
+    document.getElementById('btnDownloadCsvTpl').addEventListener('click', () => {
+      AudioEngine.click();
+      downloadCsvTemplate();
+    });
+
+    document.getElementById('btnDownloadJsonTpl').addEventListener('click', () => {
+      AudioEngine.click();
+      downloadJsonTemplate();
+    });
+
+    document.getElementById('btnFetchSheets').addEventListener('click', () => {
+      AudioEngine.click();
+      fetchQuestionsFromGoogleSheets(false);
+    });
+
+    chkAutoSyncSheets.addEventListener('change', () => {
+      bankState.autoSyncSheets = chkAutoSyncSheets.checked;
+      bankState.sheetsUrl = inputSheetsUrl.value.trim();
+      saveBankState();
+    });
+
+    chkMergeDefault.addEventListener('change', () => {
+      AudioEngine.click();
+      bankState.mergeWithDefault = chkMergeDefault.checked;
+      saveBankState();
+      refreshBankUI();
+    });
+
+    document.getElementById('btnResetBank').addEventListener('click', () => {
+      AudioEngine.click();
+      bankState.customQuestions = [];
+      bankState.sourceLabel = 'Bawaan PJOK & IPA';
+      bankState.mergeWithDefault = false;
+      chkMergeDefault.checked = false;
+      saveBankState();
+      refreshBankUI();
+      setBankStatus('Bank soal dikembalikan ke 18 soal bawaan PJOK & IPA.', 'success');
+    });
+
+    // Tombol Mulai & Kontrol Game
+    document.getElementById('btnStartCamera').addEventListener('click', async () => {
+      AudioEngine.click();
+      if (!readPlayerIdentity()) return;
+
+      const btn = document.getElementById('btnStartCamera');
+      btn.disabled = true;
+      state.controlMode = 'CAMERA';
+
+      try {
+        await initCameraAndPose();
+        btn.disabled = false;
+        startCalibration();
+      } catch (err) {
+        btn.disabled = false;
+        startStatus.textContent = `Kamera gagal aktif (${err.message}). Gunakan "Mode Keyboard" jika perangkat tanpa webcam.`;
+        startStatus.classList.add('error');
+      }
+    });
+
+    document.getElementById('btnStartKeyboard').addEventListener('click', () => {
+      AudioEngine.click();
+      if (!readPlayerIdentity()) return;
+      state.controlMode = 'KEYBOARD';
+      beginGameplay();
+    });
+
+    document.getElementById('btnRecalibrate').addEventListener('click', () => {
+      AudioEngine.click();
+      if (state.controlMode === 'CAMERA') startCalibration();
+      else showToast('Kalibrasi bahu hanya digunakan pada Mode Kamera AR.', true);
+    });
+
+    document.getElementById('btnPlayAgain').addEventListener('click', () => {
+      AudioEngine.click();
+      if (state.controlMode === 'CAMERA' && poseState.isCameraReady) startCalibration();
+      else beginGameplay();
+    });
+
+    document.getElementById('btnBackMenu').addEventListener('click', () => {
+      AudioEngine.click();
+      state.phase = 'MENU';
+      gameOverScreen.classList.add('hidden');
+      gameHud.classList.add('hidden');
+      startScreen.classList.remove('hidden');
+    });
+
+    // Muat pengaturan bank soal tersimpan & tarik otomatis dari Sheets jika diaktifkan
+    loadBankState();
+    if (bankState.autoSyncSheets) {
+      fetchQuestionsFromGoogleSheets(true);
+    }
+  </script>
+
+  <!--
+  ==============================================================================
+  PANDUAN & KODE BACKEND GOOGLE APPS SCRIPT (LEADERBOARD "Skor" + BANK "Soal")
+  ==============================================================================
+
+  LANGKAH 1: SIAPKAN GOOGLE SPREADSHEET
+  1. Buka https://sheets.new untuk membuat Google Spreadsheet baru.
+  2. Buat/ganti nama 2 tab sheet di bagian bawah:
+     - Tab 1 bernama tepat: Skor
+       Header A1:E1 -> Timestamp | Nama | Kelas | Skor | Mode
+     - Tab 2 (Opsional untuk tarik soal otomatis) bernama tepat: Soal
+       Header A1:G1 -> Mapel | Soal | OpsiA | OpsiB | OpsiC | Kunci | Pembahasan
+       Contoh isi baris 2:
+       PJOK | Pemanasan bertujuan untuk... | Mencegah cedera | Cepat lelah | Turun nadi | A | Pemanasan melenturkan otot.
+
+  LANGKAH 2: PASANG KODE GOOGLE APPS SCRIPT
+  1. Di menu atas Google Sheets, klik Ekstensi (Extensions) -> Apps Script.
+  2. Hapus kode default, lalu tempel seluruh kode berikut:
+
+  -------------------- SALIN KODE APPS SCRIPT DI BAWAH INI ---------------------
+
+
+  --------------------- BATAS AKHIR KODE APPS SCRIPT ---------------------------
+
+  LANGKAH 3: DEPLOY SEBAGAI WEB APP
+  1. Klik Simpan (Ctrl+S), beri nama proyek: EduRunner AR Backend.
+  2. Klik "Terapkan" (Deploy) -> "Deployment baru" (New deployment).
+  3. Pilih jenis "Aplikasi web" (Web app):
+     - Jalankan sebagai: Saya (Me)
+     - Yang memiliki akses: Siapa saja (Anyone)
+  4. Klik "Terapkan" -> Izinkan akses -> Salin URL berakhiran /exec.
+  5. Tempel URL ke konstanta `SCRIPT_URL` di atas, atau tempel langsung di modal "Kelola Bank Soal -> Tarik dari Google Sheets".
+
+  ALTERNATIF CEPAT TANPA APPS SCRIPT (KHUSUS TARIK SOAL):
+  1. Di Google Sheets berisi tab Soal, klik File -> Bagikan -> Publikasikan ke web.
+  2. Pilih sheet "Soal", ubah format dari "Halaman web" menjadi "Nilai yang dipisahkan koma (.csv)".
+  3. Salin tautan CSV tersebut dan tempel ke kolom URL di menu "Kelola / Unggah Soal -> Tarik dari Google Sheets".
+  ==============================================================================
+  -->
+</body>
+</html>
